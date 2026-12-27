@@ -10,11 +10,28 @@
 
 > 「我 → 喜欢（已点赞）」列表**不会**被过滤。
 
-## 交付物
+## 仓库结构
 
-- `dist/DouyinLikedFilter-1.0.0.apk` —— 已签名的模块安装包（已通过 adb 安装到设备 192.168.2.107）
-- 源码：`src/`（模块 App + Hook 逻辑）、`stubs/`（仅编译用的 Xposed API 桩，不打进 APK）
-- `build.sh` —— 无 Gradle 构建脚本（aapt2 + javac + d8 + zipalign + apksigner）
+```
+├─ dist/DouyinLikedFilter-1.0.0.apk   已签名安装包（可直接下载安装）
+├─ src/                               模块源码（App + Hook）
+├─ stubs/                             仅编译用的 Xposed API 桩（不打进 APK）
+├─ build.sh                           无 Gradle 构建脚本（aapt2 + javac + d8 + zipalign + apksigner）
+├─ AGENTS.md                          ★ 给 AI / 接手开发者的入口（状态、命令、约束、资料索引）
+├─ docs/
+│  ├─ DOUYIN_33.5.0_REVERSE_NOTES.md  抖音 33.5.0 逆向结论（接口、模型、cachalot 结构、日志证据）
+│  ├─ DEV_AND_DEBUG.md                环境、构建、安装、日志调试、踩坑、回归清单
+│  └─ ITERATION_GUIDE.md              代码地图、如何加场景 / 适配新版本
+├─ research/
+│  ├─ README.md                       逆向资料索引
+│  ├─ endpoints.tsv                   接口 → 模型 → 是否过滤 对照表
+│  ├─ class_index.txt                 关键类 → 所在 DEX 索引
+│  └─ decompiled/                     28 个关键类的 jadx 反编译源码
+└─ tools/                             纯 Python 的 APK 静态分析脚本（扫描/注解/签名/jadx 单类/UI 自动化）
+```
+
+> 抖音 APK 本体（286MB）**不在仓库里**，需要时按 `research/README.md` 从设备拉取。
+> 想继续迭代：把本仓库链接 + `AGENTS.md` 丢给 AI 即可，无需重新拆包。
 
 ## 启用步骤
 
@@ -57,15 +74,17 @@
     （对应 `BiColAwemeListResponse.aweme_list`、`ChallengeMixFeedList.data[].aweme`）
   - 音乐：`/aweme/v1/music/aweme/`、`/aweme/v1/music/fresh/aweme/`、`/aweme/v1/music/collection/feed/`
     （对应 `MusicAwemeList.aweme_list`）
-  - 搜索：`/aweme/v1/search/*`、`/aweme/v1/general/search/*`、`/aweme/v1/general/inner/search/*`
-    （对应 `SearchMixFeedList.data[].aweme_info`）
+  - 搜索：`/aweme/v2/search/*`、`/aweme/v1/search/*`、`/aweme/v1|v2/general/search/*`、`/aweme/v1/general/inner/search/*`
+    （33.5.0 实测走 v2：`X.0MrA`（cachalot `FeedModel`，`businessData[].data=SearchMixFeed.aweme`）；旧模型 `SearchMixFeedList.data[].aweme_info` 也兼容）
 - **通用过滤**：不依赖混淆类名，只认宿主 `com.ss.android.ugc.aweme.feed.model.Aweme`；
   已赞判断为 `getUserDigg() == 1`（即 JSON 的 `user_digged`）。递归遍历响应对象中的 List：
   - 元素是 Aweme → 已赞则移除；
   - 元素是包装对象（内部有 Aweme 字段，如 `SearchMixFeed.aweme`、`ChallengeMixFeed.b`）→ 其 Aweme 已赞则移除整个元素。
   列表原地删除（Gson 生成的是 ArrayList），`cursor / has_more` 等字段保持不变。
-- **搜索流式接口兜底**：33.5.0 的搜索可能走 `/aweme/v1/general/search/stream/`（`ChunkDataStream<SearchMixFeedList>`），
-  额外 Hook `ChunkDataStream.subscribe(observer)`，用动态代理包装观察者，在每个 chunk 交给宿主前过滤。
+- **搜索流式接口**：综合 tab 走 `/aweme/v2/search/general/stream/`（`ChunkDataStream<X.0MrA>`），
+  额外 Hook `ChunkDataStream.subscribe(observer)`，用动态代理包装观察者，在每个 chunk 交给宿主前过滤：
+  从 `businessData` 列表删掉 `data` 里含已赞 Aweme 的项，并按 `dataId` 同步从 `struct` 树的 `children` 里删掉对应节点。
+  视频 tab `/aweme/v2/search/item/` 直接返回 `X.0MrA`，由 `SsResponse.success` Hook 走同一套 `filterCachalot`。
 - **配置/日志通道**：模块 App 内 `ConfigProvider`（`content://io.github.likedfilter.douyin.config`），
   抖音进程通过 `ContentResolver.call` 读开关（800ms 缓存）、异步批量写日志，不依赖 XSharedPreferences。
 

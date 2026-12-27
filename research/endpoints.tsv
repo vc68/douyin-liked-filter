@@ -1,0 +1,30 @@
+﻿# 抖音 33.5.0 接口 / 模型对照表（实测 + 静态注解）
+# 字段: scene	method	path	api_or_caller	response_model	module_handled	note
+# scene: topic(话题页) / music(音乐详情页) / search(搜索) / liked(已点赞列表，禁止过滤) / aux(搜索辅助接口)
+scene	method	path	api_or_caller	response_model	module_handled	note
+topic	GET	/aweme/v1/challenge/aweme/	BiColAwemeListApi.queryChallengeAwemeList / ChallengeApi.getChallengeAwemeList(@Url)	ChallengeAwemeList (items: List<Aweme> @aweme_list)	yes	话题页视频列表；实测命中 removed=8/3/5/3
+topic	GET	/aweme/v1/challenge/aweme/single/	ChallengeApi$RealApi.loadChallengeMixFeedList	ChallengeMixFeedList (data: List<ChallengeMixFeed>, 元素 .aweme 字段)	yes(URL 前缀覆盖)	话题单列流；本版本未实测命中
+topic	GET	/aweme/v1/challenge/fresh/aweme/single/	ChallengeApi$RealApi.loadFreshChallengeMixFeedList	ChallengeMixFeedList	yes(URL 规则)	话题新流
+topic	GET	/aweme/v1/commerce/challenge/aweme/	ChallengeApi	-	no	商业化话题
+topic	GET	/aweme/v1/challenge/detail/	ChallengeApi.fetchChallengeDetail	ChallengeDetail	no	话题详情头
+topic	POST	/aweme/v1/challenge/search/	ChallengeApi.searchChallenge	-	no	话题搜索
+music	GET	/aweme/v1/music/aweme/	MusicAwemeApi$MusicService.queryMusicAwemeList(@Url)	MusicAwemeList (items: List<Aweme> @aweme_list)	yes	音乐详情页视频列表；实测命中 removed=3/3/1/1/1/1
+music	GET	/aweme/v1/music/fresh/aweme/	MusicAwemeApi (LIZLLL 分支 @Url)	MusicAwemeList	yes	音乐新流
+music	GET	/aweme/v1/music/collection/feed/	?	?	yes(URL 规则)	预留，未实测
+music	GET	/aweme/v1/music/detail/	MusicDetailApi / MusicApi	MusicDetail	no	音乐信息本体
+search	POST	/aweme/v2/search/general/stream/	(流式) 综合 tab 搜索	ChunkDataStream<X.0MrA> (cachalot FeedModel)	yes(ChunkDataStream.subscribe 代理 + filterCachalot)	实测命中 removed=1/1/1/5
+search	GET	/aweme/v2/search/item/	(视频 tab 搜索)	X.0MrA (cachalot FeedModel)	yes(SsResponse.success + filterCachalot)	实测命中 removed=2/3
+search	POST	/aweme/v2/search/challenge/	(话题 tab 搜索)	X.0MrA	yes(URL 规则 + filterCachalot)	实测 scan removed=0
+search	GET/POST	/aweme/v1/general/search/stream/	SearchApi$RealApi.searchMixFeedChunkListFuture	ChunkDataStream<SearchMixFeedList>	yes	旧版流式接口（本版本实测未走）
+search	GET/POST	/aweme/v1/general/search/single/	SearchApi$RealApi.searchMixFeedListFuture	SearchMixFeedList (data: List<SearchMixFeed>)	yes	单次返回
+search	POST	/aweme/v1/general/inner/search/	SearchApi$RealApi.searchMixFeedInnerListFuture	SearchMixFeedList	yes	
+search	POST	/aweme/v1/search/item/	IFeedLiveShareProfileApi.getAwemeSearchVideoList	?	yes(v1 规则)	v1 搜索条目
+search	GET	/aweme/v1/search/item/	TagDetailApi.getRelatedVideo (https://search.amemv.com/aweme/v1/search/item/)	?	yes(v1 规则)	v1 搜索条目
+search	GET	/aweme/v1/search/pack/	SearchApi$RealApi.getInnerPageVideoList	SearchAwemeResult	yes(URL 规则)	内页视频列表
+search	GET	/aweme/v1/search/page/loadmore/	SearchApi$RealApi.getLoadMoreRemainingList / searchHorizontalListV2	SearchLoadMoreRemainingResult / SearchHorizontalLoadMoreResultV2	yes(URL 规则)	页面剩余加载
+search	GET	/aweme/v1/search/horizontal/loadmore/	SearchApi$RealApi.getHorizontalList	SearchHorizontalLoadMoreResult	yes(URL 规则)	
+search	POST	/aweme/v1/search/dynamic_tab_v2/	SearchApi$RealApi.getDynamicTabListByTask	SearchDynamicTabResponse	yes(空操作)	tab 配置，无 Aweme 列表
+search	POST	/aweme/v1/search/life_service_tab/	SearchApi$RealApi.getLifeDynamicTabListByTask	SearchDynamicTabResponse	yes(空操作)	
+aux	-	/aweme/v1/search/sug/ /history_words_get/ /history_words_record/ /vtag/ /middle_page_task/ /middle_page_tabs/ /historyliving/word/ /guess/prefetch/ack/ /refresh_guess_like/ /forecast/	搜索辅助接口	无 Aweme 列表	yes(空操作)	命中 search 规则但不含视频列表，日志会大量 scan removed=0
+liked	GET	/aweme/v1/aweme/listcollection/	UserFavoritesApi$RetrofitApi.fetchCollectAwemeList / AwemeFeedApi.getAwemeCollection / PandaNetUrl.fetchCollectVideoList / CollectFeedApi.getRecommendFeedList / SideBarCollectDataApi.getCollectAwemeData / PostAwemeRepo$TabApi.fetchCollectionList	AwemeList	NO(不在白名单)	「我 → 喜欢/已点赞」列表，禁止过滤
+liked	GET	/aweme/v1/challenge/listcollection/ /aweme/v1/music/listcollection/ /aweme/v1/mix/listcollection/ /aweme/v1/poi/listcollection/ /aweme/v1/sticker/listcollection/ /aweme/v1/user/music/collect/	收藏的话题/音乐/合集等	-	NO	收藏类列表，禁止过滤

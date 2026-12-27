@@ -1,0 +1,43 @@
+# 抖音 33.5.0 关键类 → DEX 归属索引
+# 用途：拿到抖音 33.5.0 base.apk 后，可直接 `python tools/extract_dex.py <apk> dex`
+#       再对对应 dex 用 `tools/dc.sh` / `tools/sig.py` / `tools/findstr.py` 精准分析，无需全量反编译。
+# 格式: <dex 文件名>\t<class descriptor>\t<说明>
+classes7.dex	Lcom/ss/android/ugc/aweme/feed/model/Aweme;	核心模型（909 方法）；字段 userDigg(I, @SerializedName("user_digged"))、diggClicked、diggSelected、userDiggedEmoji；方法 getUserDigg()I / setUserDigg / isLike()Z / getDiggClicked()
+classes27.dex	Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;	老 Feed 列表模型（items 由 Gson 反射填充）
+classes47.dex	Lcom/ss/android/ugc/aweme/feed/model/Video;	视频模型
+classes22.dex	Lcom/bytedance/retrofit2/SsResponse;	字段 body/errorBody/rawResponse；静态 success(T body, Response raw) 是核心 Hook 点
+classes22.dex	Lcom/bytedance/retrofit2/client/Response;	字段 url / getUrl()（Hook 里从这里取请求 URL）
+classes29.dex	Lcom/bytedance/retrofit2/CallServerInterceptor;	parseResponse twin 方法里调用 SsResponse.success(convertedBody, response)
+classes29.dex	Lcom/bytedance/retrofit2/Retrofit;	Retrofit 构建（含 Helios/Lancet 插桩）
+classes48.dex	Lcom/bytedance/android/chunkstreamprediction/network/ChunkDataStream;	字段 LIZIZ(0mTV 流) / LIZLLL；subscribe(ChunkDataObserver) 是流式数据入口
+classes9.dex	Lcom/bytedance/android/chunkstreamprediction/network/ChunkDataObserver;	接口 onNext(Object) / onComplete() / onFailed(Throwable)
+classes9.dex	Lcom/ss/android/ugc/aweme/discover/ui/feedcontainer/modules/page/module/net/ChunkStreamNetworkCore;	搜索 chunk 网络核心：chunkDataStream.subscribe(ChunkStateMachineImpl)
+classes9.dex	LX/0MrA;	= C14590MrA / SearchFeedModel，继承 cachalot FeedModel；搜索 v2 接口的响应/chunk 模型；字段 o(List<FeedModelPatchOp>) 等
+classes9.dex	Lcom/ss/ugc/android/cachalot/core/model/FeedModel;	cachalot 通用模型：struct(FeedStructModel) / businessData(CopyOnWriteArrayList<BusinessDataItem>) / renderInfo
+classes9.dex	Lcom/ss/ugc/android/cachalot/core/model/FeedStructModel;	树节点：children(CopyOnWriteArrayList<FeedStructModel>) / dataId / businessDataItem / layoutType / dynamicPatch
+classes9.dex	Lcom/ss/ugc/android/cachalot/core/model/BusinessDataItem;	卡片数据：dataId / type / data(Object) / cardId / model / log
+classes9.dex	Lcom/ss/ugc/android/cachalot/core/model/FlatFeedModelToListHelper;	dataMap: dataId -> BusinessDataItem；叶子节点通过 dataId 从 dataMap 绑定 businessDataItem
+classes14.dex	Lcom/ss/ugc/android/cachalot/common/CachalotBusinessDataItemTypeAdapterFactory;	BusinessDataItem 的 Gson 适配器（JSON 键：type/data/data_id/card_id/log；data 按 type 查 CachalotCardDataType 决定解析类）
+classes14.dex	Lcom/ss/android/ugc/aweme/search/gson/SearchMixFeedCollectionTypeAdapterFactory;	SearchMixFeed 列表的 TypeAdapterFactory
+classes9.dex	Lcom/ss/android/ugc/aweme/discover/mixfeed/SearchMixFeedList;	字段 c(List<SearchMixFeed> @SerializedName("data"))、a(cursor)、b(has_more)、g(chunk_ver) 等
+classes9.dex	Lcom/ss/android/ugc/aweme/discover/mixfeed/SearchMixFeed;	字段 aweme(@SerializedName("aweme_info"))、awemeMixInfo、adData 等
+classes9.dex	Lcom/ss/android/ugc/aweme/discover/api/SearchApi$RealApi;	SearchApi 接口集合（v1 general/search/stream|single、search/page/loadmore、search/pack 等）
+classes12.dex	Lcom/ss/android/ugc/aweme/discover/model/SearchAwemeResult;	/aweme/v1/search/pack/ 的返回模型
+classes13.dex	Lcom/ss/android/ugc/aweme/discover/model/AwemeList;	getAwemeList() List<Aweme>
+classes45.dex	Lcom/ss/android/ugc/aweme/challenge/api/BiColAwemeListApi;	@GET("/aweme/v1/challenge/aweme/") Observable<BiColAwemeListResponse>
+classes.dex	Lcom/ss/android/ugc/aweme/challenge/api/BiColAwemeListResponse;	字段 d(List<Aweme> @aweme_list)
+classes3.dex	Lcom/ss/android/ugc/aweme/challenge/model/ChallengeAwemeList;	运行时话题页实际响应体：items(List<Aweme> @aweme_list)、mixList(List<MixCardStruct> @mix_list)、cursor、mHasMore
+classes.dex	Lcom/ss/android/ugc/aweme/challenge/singleline/ChallengeMixFeedList;	字段 d(List<ChallengeMixFeed> @SerializedName("data"))
+classes9.dex	Lcom/ss/android/ugc/aweme/challenge/singleline/ChallengeMixFeed;	字段 b(Aweme @SerializedName("aweme"))
+classes46.dex	Lcom/ss/android/ugc/aweme/challenge/api/ChallengeApi$RealApi;	challenge/aweme/single、challenge/aweme/fresh/single、challenge/detail、challenge/search 等
+classes13.dex	Lcom/ss/android/ugc/aweme/challenge/ui/ChallengeDetailFragment;	话题详情页 Fragment
+classes13.dex	Lcom/ss/android/ugc/aweme/challenge/ui/ChallengeDetailActivity;	话题详情 Activity
+classes13.dex	Lcom/ss/android/ugc/aweme/challenge/ui/DetailAwemeListFragment;	话题视频列表 Fragment（BaseListPresenter + BaseAdapter：setData/LLLLLJLJLL）
+classes29.dex	Lcom/ss/android/ugc/aweme/music/api/MusicAwemeApi;	@GET(@Url) queryMusicAwemeList(@Url, @QueryMap) -> MusicAwemeList；URL = Api.LIZIZ + "/aweme/v1/music/aweme/" 或 "/aweme/v1/music/fresh/aweme/"
+classes3.dex	Lcom/ss/android/ugc/aweme/music/model/MusicAwemeList;	字段 items(List<Aweme> @aweme_list)、cursor、hasMore
+classes32.dex	Lcom/ss/android/ugc/aweme/music/ui/MusicDetailActivity;	音乐详情 Activity，承载 MusicDetailFragment
+classes32.dex	Lcom/ss/android/ugc/aweme/music/v2/MusicDetailFragment;	音乐详情 Fragment（使用 C0rIQ MusicDetailFeedViewModel 通用 detail feed 框架）
+classes32.dex	Lcom/ss/android/ugc/aweme/music/presenter/preload/MusicAwemeListNetPreload;	音乐作品列表预加载（同样走 MusicAwemeApi.queryMusicAwemeList）
+classes42.dex	Lcom/ss/android/ugc/aweme/common/adapter/BaseAdapter;	setData / addData / LLLLLIL / LLLLLJIL / LLLLLJLJLL / LLLLLILLIL 写 mItems
+classes26.dex	Lcom/ss/android/ugc/aweme/common/presenter/BaseListPresenter;	老列表页 Presenter 基类
+classes14.dex	Lcom/google/gson/Gson;	Gson（com.google.gson.internal.LinkedTreeMap 等出现在无类型响应里）
