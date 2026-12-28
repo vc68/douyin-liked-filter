@@ -14,6 +14,7 @@
 | 接口→模型对照表、类→DEX 索引 | `research/endpoints.tsv`、`research/class_index.txt` |
 | 关键类反编译源码（28 个，已节选好） | `research/decompiled/`（索引见 `research/README.md`） |
 | APK 静态分析脚本（纯 Python） | `tools/`（说明见 `tools/README.md`） |
+| 第三方抖音模块功能盘点（参考思路） | `research/REFERENCE_MODULES.md` |
 | 模块源码 | `src/io/github/likedfilter/douyin/`（入口 `hook/HookEntry.java`，核心 `hook/Filter.java`） |
 
 ## 核心设计（一句话版）

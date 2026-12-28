@@ -14,6 +14,7 @@ adb -s 192.168.2.107:5555 pull "/data/app/~~y1vPiHxJSgMHbtECWsQSsA==/com.ss.andr
 |---|---|
 | `endpoints.tsv` | 三个场景 + 已赞列表 + 搜索辅助接口的 URL / 调用方 / 响应模型 / 是否被模块处理（机器可读） |
 | `class_index.txt` | 关键类 → 所在 DEX 映射（拿到 APK 后可直接定位 dex，不用全量扫） |
+| `REFERENCE_MODULES.md` | 桌面上 6 个第三方抖音 LSPosed 模块（抖X / DYHelper / DouAi / DouyinEnhancer / Dyvv / Zen）的功能盘点与可借鉴点 |
 | `decompiled/*.java` | 关键类的 jadx 反编译源码（节选/完整，见下表） |
 
 ## decompiled/ 索引
