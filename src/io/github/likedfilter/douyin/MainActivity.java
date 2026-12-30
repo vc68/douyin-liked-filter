@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView ver = new TextView(this);
-        ver.setText("v1.1.0  ·  LSPosed 模块（作用域：抖音）");
+        ver.setText("v1.1.1  ·  LSPosed 模块（作用域：抖音）");
         ver.setTextSize(13);
         ver.setTextColor(Color.parseColor("#888888"));
         ver.setPadding(0, dp(4), 0, dp(12));

@@ -3,7 +3,7 @@
 你在维护一个 **LSPosed（Xposed）模块「抖音已赞过滤」**：在抖音 33.5.0 里过滤掉已点赞的视频，覆盖 **话题页 / 搜索结果 / 音乐详情页** 三个场景，每个场景可在模块 App 里单独开关；「我 → 喜欢（已点赞）」列表**不能**被过滤。
 v1.1.0 起还提供**快进/快退手势**：双击视频左/右侧快退/快进 5 秒（中间 1/3 仍是原生点赞）、在视频上水平拖动快速定位进度（可在模块 App 里分别开关）。
 
-当前状态：**v1.1.0**。过滤功能三个场景均已在真机日志验证生效（话题 removed=8/3/5/3、音乐 removed=3/3/1/1/1/1、搜索 chunk removed=1/1/1/5 与 item removed=2/3）；**快进快退手势（v1.1.0）基于 33.5.0 静态分析实现，尚未真机回归**（开发时设备不在线，回归清单见 `docs/DEV_AND_DEBUG.md` §7 第 8~12 条）。
+当前状态：**v1.1.1**。过滤功能三个场景均已在真机日志验证生效（话题 removed=8/3/5/3、音乐 removed=3/3/1/1/1/1、搜索 chunk removed=1/1/1/5 与 item removed=2/3）；快进快退手势（双击左/右侧 ±5 秒、水平拖动定位）已在真机（TB371FC / 抖音 33.5.0）验证通过（回归清单见 `docs/DEV_AND_DEBUG.md` §7 第 8~16 条）。
 
 ## 先读哪些文件
 
@@ -24,7 +24,7 @@ v1.1.0 起还提供**快进/快退手势**：双击视频左/右侧快退/快进
 - 搜索「综合」tab 是流式 `ChunkDataStream`，额外 Hook `ChunkDataStream.subscribe(ChunkDataObserver)`，用 `java.lang.reflect.Proxy` 包装观察者，在 `onNext(chunk)` 里过滤 `X.0MrA`（cachalot `FeedModel`：同步从 `businessData` 列表和 `struct` 树按 `dataId` 删除）。
 - 开关/日志走模块 App 的 ContentProvider：`content://io.github.likedfilter.douyin.config`（`get_config` / `log` / `get_logs` / `clear_logs`），800ms 缓存。
 - 只认宿主 `com.ss.android.ugc.aweme.feed.model.Aweme` 和 `userDigg`，不依赖混淆类名。
-- 快进/快退：双击走 `BaseListFragmentPanel.handleDoubleClick(MotionEvent)`（双击点赞统一入口，左右 1/3 改为 seek 并吞掉点赞，中间 1/3 放行）；拖动走 `Activity.dispatchTouchEvent`（横向拖动超 slop 后给下层发 CANCEL 再接管，纵向/单击/双指不碰）；seek 走 `DPlayerFeedUtilsKt.LJII()` 拿到的 `IPlayerManager`（`seek(float)` 参数是 0..100 百分比，`getCurrentPosition()/getDuration()` 是毫秒）。
+- 快进/快退：双击走 `BaseListFragmentPanel.handleDoubleClick(MotionEvent)`（双击点赞统一入口，左右 1/3 改为 seek 并吞掉点赞，中间 1/3 放行）；拖动走 `Activity.dispatchTouchEvent`（横向拖动超 slop 后给下层发 CANCEL 再接管——补发 CANCEL 会被重入，必须 `sSendingCancel` 保护；纵向/单击/双指不碰）；seek 走 **`X.13Xi.LIZJ()`** 拿到的 `IPlayerManager`（真机是 `X.16hG`；`seek(float)` 参数是 0..100 百分比，`getCurrentPosition()/getDuration()` 是毫秒；`DPlayerFeedUtilsKt.LJII()` 的 `X.16hH` 时长恒为 0，别用）。
 
 ## 常用命令
 
@@ -34,7 +34,7 @@ bash build.sh
 
 # 安装 + 强停重启抖音（必须强停，LSPosed 只在进程启动时注入）
 ADB=/d/bx/platform-tools/adb; D=192.168.2.107:5555
-"$ADB" -s $D install -r dist/DouyinLikedFilter-1.1.0.apk
+"$ADB" -s $D install -r dist/DouyinLikedFilter-1.1.1.apk
 "$ADB" -s $D shell "am force-stop com.ss.android.ugc.aweme; sleep 1; monkey -p com.ss.android.ugc.aweme -c android.intent.category.LAUNCHER 1"
 
 # 读模块日志（历史以日志文件为准，logcat 会被抖音日志冲掉）

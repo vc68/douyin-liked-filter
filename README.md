@@ -10,7 +10,7 @@
 
 > 「我 → 喜欢（已点赞）」列表**不会**被过滤。
 
-此外还提供**快进 / 快退手势**（v1.1.0 新增）：
+此外还提供**快进 / 快退手势**（v1.1.0 新增，v1.1.1 真机验证通过）：
 
 1. **双击视频左侧**：快退 5 秒；
 2. **双击视频右侧**：快进 5 秒（双击中间 1/3 仍是原生点赞，不会误触）；
@@ -19,7 +19,7 @@
 ## 仓库结构
 
 ```
-├─ dist/DouyinLikedFilter-1.1.0.apk   已签名安装包（最新，可直接下载安装）
+├─ dist/DouyinLikedFilter-1.1.1.apk   已签名安装包（最新，可直接下载安装）
 ├─ src/                               模块源码（App + Hook）
 ├─ stubs/                             仅编译用的 Xposed API 桩（不打进 APK）
 ├─ build.sh                           无 Gradle 构建脚本（aapt2 + javac + d8 + zipalign + apksigner）
@@ -106,7 +106,8 @@
     横向位移超过 touchSlop 且横向占优 → 给下层 View 补发 `ACTION_CANCEL` 复位，接管后续事件；
     位移占视频宽度的比例映射到整段时长（拖动中约每 180ms 实时 seek 一次，松手最终定位）。
     纵向滑动 / 单击 / 长按 / 双指一律不碰，交还原生。
-  - **seek 通道**：`DPlayerFeedUtilsKt.LJII()`（回退 `X.13Xi.LIZJ()`）拿到主 Feed 的 `IPlayerManager`，
+  - **seek 通道**：`X.13Xi.LIZJ()`（回退 `DPlayerFeedUtilsKt.LJII()`）拿到当前在播的 `IPlayerManager`（真机为 `X.16hG`；
+    注意 `DPlayerFeedUtilsKt.LJII()` 的 `X.16hH` 时长/进度恒为 0，不能用来取进度），
     `getCurrentPosition()/getDuration()` 为毫秒，`seek(float)` 的参数是**百分比 0..100**（与抖音自带进度条一致）。
   - **提示浮层**：直接加到当前 Activity 的 DecorView 顶层（半透明圆角黑底白字，`clickable=false` 不拦触摸），自动消失。
 
@@ -126,8 +127,8 @@
 - 过滤后不会改写 `has_more`、`cursor`、统计数据等字段。
 - 若 33.5.0 某些场景接口未返回 `user_digged`（静态分析无法验证），会出现“扫描到但 removed=0”，需要按日志反馈后补充判断方式。
 - 只适配抖音 `com.ss.android.ugc.aweme` 33.5.0；抖音升级后类/接口可能变化，需重新确认。
-- 快进快退手势基于对 33.5.0 的静态分析实现（`BaseListFragmentPanel.handleDoubleClick`、`IPlayerManager` 均为 33.5.0 的类/方法），
-  开发时设备不在线、尚未真机回归；若双击/拖动无反应，先看模块日志里是否有 `hooked ...` 与 `double-tap seek` / `drag seek` 记录（见 `docs/DEV_AND_DEBUG.md` §7）。
+- 快进快退手势基于 33.5.0 的类/方法实现（`BaseListFragmentPanel.handleDoubleClick`、`X.13Xi.LIZJ()` 的 `IPlayerManager`），已在真机验证；
+  若双击/拖动无反应，先看模块日志里是否有 `hooked ...` 与 `double-tap seek` / `drag seek` 记录（见 `docs/DEV_AND_DEBUG.md` §7）。
 - 拖动只接管**横向**拖动：视频页里若某个横向手势（如评论区里横向滑动）被识别为拖动，可能触发进度定位；纵向滑动切视频不受影响。
 - 直播、图文作品没有可 seek 的时长，手势自动不生效（保持原生行为）。
 - 双击左右两侧的快进/快退会替代这次双击点赞；想给视频点赞请双击中间 1/3 或点右侧红心。
@@ -135,7 +136,7 @@
 ## 重新构建
 
 ```bash
-bash build.sh   # 输出 dist/DouyinLikedFilter-1.1.0.apk
+bash build.sh   # 输出 dist/DouyinLikedFilter-1.1.1.apk
 ```
 
 ## License

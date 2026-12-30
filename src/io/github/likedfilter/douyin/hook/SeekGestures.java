@@ -68,6 +68,9 @@ public final class SeekGestures {
     private static WeakReference<View> sDecorRef;
     private static WeakReference<Activity> sActRef;
     private static long sLastErrorLogAt;
+    private static long sLastDiagAt;
+    /** 正在给下层补发 ACTION_CANCEL 时置 true：防止下层/宿主把这次事件再回调进 onTouch 时把拖动状态清掉 */
+    private static boolean sSendingCancel;
 
     private SeekGestures() {
     }
@@ -133,42 +136,49 @@ public final class SeekGestures {
     // =====================================================================================
 
     private static boolean onDoubleTap(Object panel, MotionEvent ev) {
-        if (!HookConfig.seekDoubleEnabled()) return false;
-        if (panel == null) return false;
-        if (!isVideoAweme(panel)) return false;
-        Activity act = activityOf(panel);
-        if (act == null) return false;
-        Window win = act.getWindow();
-        if (win == null) return false;
-        View decor = win.getDecorView();
-        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return false;
-
+        boolean en = HookConfig.seekDoubleEnabled();
+        boolean video = en && isVideoAweme(panel);
+        Activity act = video ? activityOf(panel) : null;
+        Window win = act != null ? act.getWindow() : null;
+        View decor = win != null ? win.getDecorView() : null;
+        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) {
+            dbg("dbl: bail en=" + en + " video=" + video + " act=" + (act != null) + " decor=" + (decor != null));
+            return false;
+        }
         float[] xy = eventWindowXY(decor, ev);
         Rect vr = findVideoRect(decor);
-        if (vr == null) vr = new Rect(0, 0, decor.getWidth(), decor.getHeight());
-        int w = vr.width();
-        if (w <= 0) return false;
-        boolean left = xy[0] < vr.left + w * SIDE_ZONE;
-        boolean right = xy[0] > vr.right - w * SIDE_ZONE;
-        if (!left && !right) return false; // 中间 1/3：保持原生双击点赞
-
+        Rect use = vr != null ? vr : new Rect(0, 0, decor.getWidth(), decor.getHeight());
+        int w = use.width();
         long dur = SeekController.validDuration();
         long pos = SeekController.position();
-        if (dur <= 0L || pos < 0L || pos > dur + 500L) return false;
-        if (pos > dur) pos = dur;
-
-        long target = clamp(pos + (right ? STEP_MS : -STEP_MS), 0L, Math.max(0L, dur - TAIL_GUARD_MS));
-        float pct = target * 100f / (float) dur;
-        if (!SeekController.seekPercent(pct)) {
-            HookLog.log("double-tap seek failed: pos=" + pos + " dur=" + dur + " target=" + target);
-            return false; // seek 失败时不吞事件，交回原生点赞
+        boolean left = xy[0] < use.left + w * SIDE_ZONE;
+        boolean right = xy[0] > use.right - w * SIDE_ZONE;
+        if (HookConfig.debug()) {
+            dbg("dbl: en=" + en + " video=" + video + " panel=" + (panel == null ? "null" : panel.getClass().getSimpleName())
+                    + " xy=" + (int) xy[0] + "," + (int) xy[1] + " raw=" + (int) ev.getRawX() + "," + (int) ev.getRawY()
+                    + " decor=" + decor.getWidth() + "x" + decor.getHeight() + " vr=" + rectStr(vr)
+                    + " dur=" + dur + " pos=" + pos + " L=" + left + " R=" + right);
         }
-        long delta = target - pos;
-        SeekOverlay.show(act, SeekOverlay.deltaText(delta) + "    " + SeekOverlay.fmt(target)
-                + " / " + SeekOverlay.fmt(dur), true, DOUBLE_TAP_HIDE_MS);
-        HookLog.log("double-tap seek: " + (right ? "forward" : "rewind") + " pos=" + pos
-                + " target=" + target + " dur=" + dur + " x=" + (int) xy[0] + " videoW=" + w);
-        return true;
+        if (en && video && act != null && (left || right) && dur > 0L && pos >= 0L && pos <= dur + 500L) {
+            if (pos > dur) pos = dur;
+            long target = clamp(pos + (right ? STEP_MS : -STEP_MS), 0L, Math.max(0L, dur - TAIL_GUARD_MS));
+            float pct = target * 100f / (float) dur;
+            if (!SeekController.seekPercent(pct)) {
+                HookLog.log("double-tap seek failed: pos=" + pos + " dur=" + dur + " target=" + target);
+                return false; // seek 失败时不吞事件，交回原生点赞
+            }
+            long delta = target - pos;
+            SeekOverlay.show(act, SeekOverlay.deltaText(delta) + "    " + SeekOverlay.fmt(target)
+                    + " / " + SeekOverlay.fmt(dur), true, DOUBLE_TAP_HIDE_MS);
+            HookLog.log("double-tap seek: " + (right ? "forward" : "rewind") + " pos=" + pos
+                    + " target=" + target + " dur=" + dur + " x=" + (int) xy[0] + " videoW=" + w);
+            return true;
+        }
+        if (en && video && (left || right) && dur <= 0L) {
+            HookLog.log("double-tap bail: invalid duration dur=" + dur + " pos=" + pos + " xy=" + (int) xy[0] + "," + (int) xy[1]);
+            diagOnce(act, panel);
+        }
+        return false;
     }
 
     /** 当前作品是不是视频（图文/直播等没有视频时返回 false，避免把双击点赞吞掉） */
@@ -218,28 +228,52 @@ public final class SeekGestures {
 
     /** @return true 表示这个事件由我们消费掉（不再传给下层 View） */
     private static boolean onTouch(Activity act, MotionEvent ev) {
+        if (sSendingCancel) return false; // 自己补发的 CANCEL 被重入回调：直接放行，不动状态
         int action = ev.getActionMasked();
 
         if (action == MotionEvent.ACTION_DOWN) {
             resetState();
-            if (!HookConfig.seekDragEnabled()) return false;
+            boolean dragEn = HookConfig.seekDragEnabled();
             Window win = act.getWindow();
-            if (win == null) return false;
-            View decor = win.getDecorView();
-            if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return false;
-            long dur = SeekController.validDuration();
-            long pos = SeekController.position();
-            if (dur <= 0L || pos < 0L || pos > dur + 500L) return false;
+            View decor = win != null ? win.getDecorView() : null;
+            if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) {
+                dbg("down: bail decor");
+                return false;
+            }
+            long dur = dragEn ? SeekController.validDuration() : -1L;
+            long pos = dragEn ? SeekController.position() : -1L;
+            Rect vr = dragEn ? findVideoRect(decor) : null;
+            float dx0 = ev.getX();
+            float dy0 = ev.getY();
+            if (!dragEn) return false;
+            if (dur <= 0L) {
+                dbg("down bail: dur=" + dur + " pos=" + pos + " xy=" + (int) dx0 + "," + (int) dy0
+                        + " decor=" + decor.getWidth() + "x" + decor.getHeight() + " vr=" + rectStr(vr));
+                diagOnce(act, null);
+                return false;
+            }
+            if (pos < 0L || pos > dur + 500L) {
+                dbg("down bail: pos=" + pos + " dur=" + dur);
+                return false;
+            }
             if (pos > dur) pos = dur;
-            Rect vr = findVideoRect(decor);
-            if (vr == null) return false;
+            if (vr == null) {
+                if (HookConfig.debug()) dbg("down bail: no video view, views=" + describeViews(decor));
+                return false;
+            }
             // 视频区域太小（例如列表里的小窗预览）不接管
             long area = (long) vr.width() * (long) vr.height();
             long winArea = (long) decor.getWidth() * (long) decor.getHeight();
-            if (area * 12L < winArea) return false;
-            float x = ev.getX();
-            float y = ev.getY();
-            if (x < vr.left || x > vr.right || y < vr.top || y > vr.bottom) return false;
+            if (area * 12L < winArea) {
+                if (HookConfig.debug()) dbg("down bail: video area too small vr=" + rectStr(vr) + " win=" + decor.getWidth() + "x" + decor.getHeight());
+                return false;
+            }
+            float x = dx0;
+            float y = dy0;
+            if (x < vr.left || x > vr.right || y < vr.top || y > vr.bottom) {
+                if (HookConfig.debug()) dbg("down bail: outside video xy=" + (int) x + "," + (int) y + " vr=" + rectStr(vr));
+                return false;
+            }
 
             sTracking = true;
             sDragging = false;
@@ -279,17 +313,28 @@ public final class SeekGestures {
                 float ady = Math.abs(dy);
                 if (adx > sSlop && adx > ady * 1.5f) {
                     // 横向拖动开始：先给下层发 CANCEL 复位按下态/滚动，再接管
+                    Rect vr = sVideoRect;
+                    if (vr == null || vr.width() <= 0) {
+                        resetState();
+                        return false;
+                    }
                     sDragging = true;
                     sDragStartX = x;
                     long p = SeekController.position();
                     if (p >= 0L && p <= sDurMs) sBasePosMs = p;
                     sTargetMs = sBasePosMs;
                     sLastLiveSeekAt = 0L;
+                    HookLog.log("drag seek start: pos=" + sBasePosMs + " dur=" + sDurMs
+                            + " video=" + vr.left + "," + vr.top + "," + vr.width() + "x" + vr.height());
                     View decor = sDecorRef != null ? sDecorRef.get() : null;
                     if (decor != null) sendCancel(decor, ev);
-                    HookLog.log("drag seek start: pos=" + sBasePosMs + " dur=" + sDurMs
-                            + " video=" + sVideoRect.left + "," + sVideoRect.top + "," + sVideoRect.width()
-                            + "x" + sVideoRect.height());
+                    // 补发 CANCEL 期间状态可能被外部回调动过，这里兜底恢复
+                    if (!sTracking || !sDragging || sVideoRect == null) {
+                        sTracking = true;
+                        sDragging = true;
+                        sVideoRect = vr;
+                        if (sDecorRef == null || sDecorRef.get() == null) sDecorRef = new WeakReference<View>(decor);
+                    }
                 } else if (ady > sSlop) {
                     // 纵向滑动（切视频/滚动）：交还原生
                     resetState();
@@ -364,13 +409,23 @@ public final class SeekGestures {
 
     /** 给下层 View 补发 ACTION_CANCEL，复位它们的按下态 / 滚动状态 */
     private static void sendCancel(View decor, MotionEvent ev) {
+        if (decor == null) return;
+        MotionEvent cancel = null;
         try {
-            MotionEvent cancel = MotionEvent.obtain(ev);
+            sSendingCancel = true;
+            cancel = MotionEvent.obtain(ev);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             decor.dispatchTouchEvent(cancel);
-            cancel.recycle();
         } catch (Throwable t) {
             logError("sendCancel", t);
+        } finally {
+            sSendingCancel = false;
+            if (cancel != null) {
+                try {
+                    cancel.recycle();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
@@ -470,5 +525,75 @@ public final class SeekGestures {
         if (now - sLastErrorLogAt < 3000L) return;
         sLastErrorLogAt = now;
         HookLog.log("seek gesture error in " + where + ": " + Log.getStackTraceString(t));
+    }
+
+    private static void dbg(String msg) {
+        HookLog.log(msg);
+    }
+
+    private static void diagOnce(Activity act, Object panel) {
+        long now = SystemClock.uptimeMillis();
+        if (now - sLastDiagAt < 1200L) return;
+        sLastDiagAt = now;
+        SeekController.diag(act, panel);
+    }
+
+    private static String rectStr(Rect r) {
+        if (r == null) return "null";
+        return r.left + "," + r.top + "," + r.right + "," + r.bottom + "(" + r.width() + "x" + r.height() + ")";
+    }
+
+    /** 诊断用：列出窗口里所有 TextureView / SurfaceView / 名字带 Surface|Texture|Video|Player 的可见 View */
+    private static String describeViews(View root) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            collectViews(root, 0, sb);
+            return sb.length() == 0 ? "-" : sb.toString();
+        } catch (Throwable t) {
+            return "err:" + t;
+        }
+    }
+
+    private static void collectViews(View v, int depth, StringBuilder sb) {
+        if (v == null || depth > 48 || sb.length() > 700) return;
+        String cn = v.getClass().getName();
+        boolean interesting = v instanceof TextureView || v instanceof SurfaceView
+                || cn.contains("Surface") || cn.contains("Texture") || cn.contains("Video") || cn.contains("Player");
+        if (interesting) {
+            int[] loc = new int[2];
+            v.getLocationInWindow(loc);
+            sb.append(cn).append("[shown=").append(v.isShown())
+                    .append(" vis=").append(v.getVisibility())
+                    .append(" alpha=").append(v.getAlpha())
+                    .append(" ").append(loc[0]).append(",").append(loc[1]).append("-")
+                    .append(loc[0] + v.getWidth()).append(",").append(loc[1] + v.getHeight()).append("] ");
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount() && sb.length() < 700; i++) {
+                collectViews(g.getChildAt(i), depth + 1, sb);
+            }
+        }
+    }
+
+    /** 诊断探针：Hook 候选方法并在被调用时记一条日志 */
+    @SuppressWarnings("unused")
+    private static void probe(final ClassLoader cl, String className, String method, final String tag) {
+        try {
+            Class<?> c = cl.loadClass(className);
+            XposedBridge.hookAllMethods(c, method, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                    try {
+                        Object a0 = (param.args != null && param.args.length > 0) ? param.args[0] : null;
+                        dbg(tag + ": args=" + (param.args == null ? 0 : param.args.length)
+                                + " a0=" + (a0 == null ? "null" : a0.getClass().getSimpleName()));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            HookLog.log("probe " + className + "#" + method + " failed: " + t);
+        }
     }
 }

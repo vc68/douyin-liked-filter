@@ -156,11 +156,11 @@ X.0MrA / FeedModel
 - 搜索 `page/loadmore` 等接口若返回 `X.0MrA` 已被 `filterCachalot` + URL 规则覆盖，但未逐一实测
 - 抖音版本升级后：类名/字段/接口可能变化，优先看 `endpoints.tsv` 里各接口是否还在，再用 `tools/annos.py`、`tools/scan.py` 复核
 
-## 9. 播放控制与快进快退手势（v1.1.0 新增，静态分析结论）
+## 9. 播放控制与快进快退手势（v1.1.0 新增，v1.1.1 真机验证修正）
 
-> 全部来自对 33.5.0 base.apk 的静态分析（jadx 单类反编译 + dexdump 字节码），**尚未真机回归**。
+> 来自对 33.5.0 base.apk 的静态分析（jadx 单类反编译 + dexdump 字节码）+ 真机（TB371FC 平板，Android 13，抖音 33.5.0）实测日志。
 
-### 9.1 拿到当前播放器：`IPlayerManager`
+### 9.1 拿到当前播放器：`IPlayerManager`（★ 真机踩坑：别用 `DPlayerFeedUtilsKt.LJII()` 取进度）
 
 - 接口：`com.ss.android.ugc.aweme.video.IPlayerManager`（`classes47.dex`），继承 `IPlayerInfoProvider`。
   关键方法：
@@ -170,38 +170,46 @@ X.0MrA / FeedModel
     `FeedPlayContextObserver` 恢复播放进度时也是 `playProgress * 100.0f / duration` 再调 `IPlayerManager.seek(float)`
   - `boolean isPrepared()` / `boolean isPlaying()`
   - `int getVideoWidth()` / `int getVideoHeight()`（视频显示宽高，用于换算画面区域）
-- 取单例（静态方法，反射调用）：
-  - `com.ss.android.ugc.aweme.feed.utils.DPlayerFeedUtilsKt.LJII()` → `IPlayerManager`（`classes47.dex`，`C16hH` 包 `C16f7("mainFeed")`，主 Feed 播放管理器，模块首选）
-  - 回退：`X.13Xi.LIZJ()` → `PlayerManagerProvider.LIZ()` → 依 `PlayerControllerExperiment` 返回 `FeedPlayerWrapperV3` / `V2` / `C16hG` 单例
-- 调用链：`IPlayerManager.seek(f)` → `C16f7.seek(f)` → `ISimPlayer.seek(f)`（`SimPlayer.seek` → `IPlayer.seekTo(f)` → `SimplifyPlayerImpl.seekTo(f)` → `X.16bD.seekTo(f)`）。抖音自带进度条拖动走的就是它。
+- **取哪个实例（真机实测结论）**：
+  - `DPlayerFeedUtilsKt.LJII()` 返回 `X.16hH`（包 `C16f7("mainFeed")` 的代理）——真机上它的 `getDuration()`/`getCurrentPosition()` **恒为 0**，拿它 seek 无效！第一版 v1.1.0 就栽在这里（双击/拖动都在“时长无效”处提前退出）。
+  - **应该用 `X.13Xi.LIZJ()`** → `PlayerManagerProvider.LIZ()` → 真机返回 **`X.16hG`**（`dur=6734`、`pos` 正常推进），它 `seek(f)` 委托给 `this.LIZIZ`（真正的 player manager），`getDuration()/getCurrentPosition()/getVideoWidth()/getVideoHeight()` 走 `LJJI()`（sim player 的 info provider），数值有效。
+  - 真机诊断日志样例：`diag players: LJI=X.16hH{dur=0,pos=0} 13Xi=X.16hG{dur=6734,pos=1483} 0rSB=null LJII=X.16hH{dur=0,pos=0}`
+  - 模块实现：`SeekController` 优先 `X.13Xi.LIZJ()`，`validDuration()` 拿不到有效时长时自动换 `DPlayerFeedUtilsKt.LJII()` 候选再试一次（双保险）。
+- 调用链：`IPlayerManager.seek(f)` → `C16hG.seek(f)` → `LIZIZ.seek(f)` → `ISimPlayer.seek(f)`（`SimPlayer.seek` → `IPlayer.seekTo(f)` → `SimplifyPlayerImpl.seekTo(f)` → `X.16bD.seekTo(f)`）。抖音自带进度条拖动走的就是它。
 - 注意：模块类由 LSPosed 模块 ClassLoader 加载，看不到宿主类，必须用 `lpparam.classLoader` 反射加载宿主类。
 
-### 9.2 双击入口：`BaseListFragmentPanel.handleDoubleClick(MotionEvent)`
+### 9.2 双击入口：`BaseListFragmentPanel.handleDoubleClick(MotionEvent)`（真机验证生效）
 
-- 类：`com.ss.android.ugc.aweme.feed.panel.BaseListFragmentPanel`（`classes51.dex`，实现 `X.0Zzt` 接口）。
+- 类：`com.ss.android.ugc.aweme.feed.panel.BaseListFragmentPanel`（`classes51.dex`，实现 `X.0Zzt` 接口）。真机上 `param.thisObject` 实际是子类 `X.0UtJ`（`panel=0UtJ`），方法继承自 BaseListFragmentPanel，Hook 正常命中。
 - 两个重载：
   - `handleDoubleClick(MotionEvent)`（1 参）：`if (!mFeedComponentsRoot.disableDoubleClickOnce(getCurrentAweme())) handleDoubleClickInner(event);`
   - `handleDoubleClick(MotionEvent, MotionEvent, MotionEvent)`（3 参）：`if (!mFeedComponentsRoot.interceptDoubleClick(e2, e3)) handleDoubleClick(e1);` —— 内部会调 1 参重载，所以只 Hook 1 参即可全覆盖。
-- `handleDoubleClickInner` → `handleBigDiggViewClick(event, viewHolder, aweme)` → 触发点赞/大点赞动画并调用 `IFeedViewHolder.handleDoubleClick(aweme)`。**这就是双击点赞的统一入口**，所以在这里按坐标分流：左/右 1/3 改成 seek 并 `setResult(null)` 吞掉点赞，中间 1/3 放行原生点赞。
-- 调用方：`X.0rRw.LIZLLL(e1,e2,e3)`（触控层双击回调）、`Y.AObserverS116S0100000_37.onChanged$146`（LiveData<MotionEvent>）、`PadKeyboardControlComponent`（键盘 z 键，坐标取屏幕中心）等；没有子类重写该方法。
-- 坐标：事件一般是原始 `MotionEvent`（`getRawX/getRawY` 是屏幕坐标，需减去 DecorView 在屏幕上的位置换成窗口坐标）；键盘路径是 `MotionEvent.obtain(...)` 造的，`raw == x`。
+- `handleDoubleClickInner` → `handleBigDiggViewClick(event, viewHolder, aweme)` → 触发点赞/大点赞动画并调用 `IFeedViewHolder.handleDoubleClick(aweme)`。**这就是双击点赞的统一入口**，所以在这里按坐标分流：左/右 1/3 改成 seek 并 `setResult(null)` 吞掉点赞，中间 1/3 放行原生点赞。真机日志：`double-tap seek: forward pos=2484 target=7484 dur=25800 x=1464 videoW=1840`、`double-tap seek: rewind pos=18033 target=13033 ...`，且未触发点赞。
+- 调用方：`X.0rRw.LIZLLL(e1,e2,e3)`（触控层双击回调，真机确认会走到；`X.0rRw.LIZJ(e1,e2)` 发 LiveData 是另一条引导逻辑）、`Y.AObserverS116S0100000_37.onChanged$146`（LiveData<MotionEvent>）、`PadKeyboardControlComponent`（键盘 z 键，坐标取屏幕中心）等；没有子类重写该方法。
+- 坐标：事件一般是原始 `MotionEvent`（`getRawX/getRawY` 是屏幕坐标，需减去 DecorView 在屏幕上的位置换成窗口坐标）；真机日志里 `xy` 与 `raw` 一致（全屏窗口）。键盘路径是 `MotionEvent.obtain(...)` 造的，`raw == x`。
 - 非视频作品（图文等）：`getCurrentAweme().getVideo() == null`，不接管，保持原生双击点赞。
 
-### 9.3 视频渲染 View 与可见区域
+### 9.3 视频渲染 View 与可见区域（真机实测）
 
-- 播放器视频 View：`com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView`（继承 `TextureView`，`classes44.dex`）；部分场景用 `SurfaceView`。
-- 运行时从 DecorView 递归找可见（`isShown()`、与窗口相交）的 `TextureView`/`SurfaceView`，取可见面积最大者作为视频区域。
+- 真机主 Feed 的视频 View 是 **`X.0Z1Z`（`extends SurfaceView`，`classes19.dex`）**，位于 `VideoPinchViewContainer` 内、`SurfaceViewAnchorContainer` 之下；`dumpsys activity top` 可直接看到。
+  （静态分析里另见 `com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView`（TextureView），所以查找时 TextureView / SurfaceView 都要认。）
+- 运行时从 DecorView 递归找可见（`isShown()`、与窗口相交）的 `TextureView`/`SurfaceView`，取可见面积最大者作为视频区域。真机日志：
+  - 横屏（2944x1840）：`vr=0,92,2944,1748(2944x1656)`（视频 View 上下各留 92px）或 `vr=201,0,2743,1840(2542x1840)`（左右各留 201px，看视频比例）；
+  - 竖屏（1840x2944）：`vr=0,0,1840,2944`。
 - 横屏平板上竖屏视频居中时，View 可能占满全屏而画面只占中间：用 `IPlayerManager.getVideoWidth()/getVideoHeight()` 按 fit-center 换算画面实际显示区域（只在换算后宽度明显小于 View 宽度时采用；宽高若未做旋转校正则换算后不会变窄，自动退回 View 矩形，不会误判）。
+- 相邻页（ViewPager 预加载的下一条视频）的 SurfaceView 会出现在 `12021,1840-14474,3680` 之类的位置，与窗口矩形求交后为空，自动被排除。
 
-### 9.4 触摸分发入口
+### 9.4 触摸分发入口与拖动（★ 真机踩坑：补发 CANCEL 会被重入）
 
-- `Activity.dispatchTouchEvent(MotionEvent)` 是框架方法，抖音的 `MainActivity` / `ChallengeDetailActivity` 等虽重写了 `dispatchTouchEvent`，但（经 Lancet 代理后）最终都 `super.dispatchTouchEvent(...)`，所以 Hook `Activity.dispatchTouchEvent` 能拿到所有 Activity 窗口的触摸事件（弹窗/Dialog 自己的窗口不会经过它）。
-- 拖动手势在这里做：DOWN 只记录不消费（单击/长按/纵向滑动不受影响）；MOVE 时横向位移 > touchSlop 且 > 1.5×纵向位移才进入拖动，先 `MotionEvent.obtain(ev)` 改 `ACTION_CANCEL` 给 DecorView 补发取消（复位下层按下态/滚动），之后 MOVE/UP 由模块消费；纵向位移先超过 touchSlop 则立刻放弃跟踪交还原生；`ACTION_POINTER_DOWN`（双指）放弃接管。
+- `Activity.dispatchTouchEvent(MotionEvent)` 是框架方法，抖音的 `MainActivity` / `ChallengeActivity` 等虽重写了 `dispatchTouchEvent`，但（经 Lancet 代理后）最终都 `super.dispatchTouchEvent(...)`，所以 Hook `Activity.dispatchTouchEvent` 能拿到所有 Activity 窗口的触摸事件（真机调用栈：`WindowCallback → X.10Cm → X.10Co → WindowCallbackWrapper → MainActivity.dispatchTouchEvent → ...twin... → AmeSSActivity.dispatchTouchEvent → Activity.dispatchTouchEvent(hook)`）。
+- 拖动手势在这里做：DOWN 只记录不消费（单击/长按/纵向滑动不受影响）；MOVE 时横向位移 > touchSlop 且 > 1.5×纵向位移才进入拖动；纵向位移先超过 touchSlop 则立刻放弃跟踪交还原生；`ACTION_POINTER_DOWN`（双指）放弃接管。
+- **踩坑**：进入拖动时要给 DecorView 补发 `ACTION_CANCEL` 让下层复位。真机上补发 CANCEL 会被宿主/下层再回调进 `Activity.dispatchTouchEvent`（触发我们的 `onTouch` 的 `ACTION_CANCEL` 分支），把 `sVideoRect` 清成 null，回到外层就 `NullPointerException: Rect.left on a null object`，拖动第一下就断了。
+  **修复**：`sendCancel` 期间置 `sSendingCancel=true`，`onTouch` 入口检测到它就直接 return false（不动状态）；补发后再兜底检查/恢复 `sTracking/sDragging/sVideoRect`。修复后真机日志：`drag seek start: pos=8018 dur=25800 video=0,0,1840x2944` → `drag seek end: base=8018 target=8558 dur=25800`，连续 4 次拖动均正常。
 - 拖动映射：`target = basePos + (dx / 视频宽度) * 总时长`（拖过整个视频宽度 = 走完整段时长），拖动中约每 180ms 实时 `seek` 一次，松手最终定位；结尾留 150ms 余量避免直接触发播完。
 - 提示浮层：往当前 Activity 的 DecorView `addView` 一个不可点击的 `TextView`（半透明圆角黑底白字），`Handler.postDelayed` 自动移除。
 
-### 9.5 待真机确认
+### 9.5 真机验证记录（2026-12-30，TB371FC / 抖音 33.5.0 / LSPosed 2.1.1）
 
-- 双击事件里 `getRawX/getRawY` 与视频可见区域的对应关系（尤其横屏平板居中播放时）；
-- `IPlayerManager.seek(percent)` 在暂停态/缓冲态下的表现；
-- 拖动过程中实时 seek 的流畅度（必要时可调大 `LIVE_SEEK_INTERVAL_MS` 或改为松手才 seek）。
+- v1.1.0 首次安装：Hook 全部装上，但双击/拖动都因 `dur=-1`（`X.16hH` 时长为 0）不生效 → 改 `SeekController` 优先 `X.13Xi.LIZJ()`（`X.16hG`）后双击生效。
+- v1.1.0 第二次：双击正常；拖动报 `NullPointerException`（CANCEL 重入）→ 加 `sSendingCancel` 重入保护后拖动生效。
+- v1.1.1：双击左/右侧、拖动均真机验证通过，日志无异常；横屏/竖屏下视频区域都正确识别。

@@ -5,12 +5,14 @@ import java.lang.reflect.Method;
 /**
  * 播放控制访问层（抖音 33.5.0）。
  *
- * 静态分析结论（详见 docs/DOUYIN_33.5.0_REVERSE_NOTES.md 第 9 节）：
- *   DPlayerFeedUtilsKt.LJII() / X.13Xi.LIZJ()  ->  IPlayerManager（主 Feed 播放管理器单例）
+ * 静态分析 + 真机日志结论（详见 docs/DOUYIN_33.5.0_REVERSE_NOTES.md 第 9 节）：
+ *   X.13Xi.LIZJ()  ->  PlayerManagerProvider.LIZ()  ->  当前实际在播的 IPlayerManager
+ *                      （真机实测：主 Feed 上是 X.16hG，dur/pos 有效；它委托给真正的 player manager）
+ *   DPlayerFeedUtilsKt.LJII()  ->  X.16hH（包 C16f7("mainFeed") 的代理；真机实测 getDuration()/getCurrentPosition() 恒为 0，不能用来取进度）
  *   IPlayerManager.getCurrentPosition()  -> long，当前播放位置（毫秒）
  *   IPlayerManager.getDuration()         -> long，视频总时长（毫秒；未就绪时 BasePlayer 返回兜底值 1073741823）
  *   IPlayerManager.seek(float)           -> 参数是百分比 0..100（抖音自带进度条拖动走的就是它）
- *   IPlayerManager.isPrepared() / isPlaying()
+ *   IPlayerManager.isPrepared() / isPlaying() / getVideoWidth() / getVideoHeight()
  *
  * 模块类由 LSPosed 的模块 ClassLoader 加载，看不到宿主类，所以必须用 HookEntry 传入的宿主 ClassLoader 反射加载。
  */
@@ -19,8 +21,12 @@ public final class SeekController {
     /** BasePlayer.getDuration() 在底层播放器为空时的兜底值（0x3FFFFFFF 附近），视为无效时长 */
     private static final long INVALID_DURATION = 0x3FFFFFF0L;
 
+    private static final int KIND_13XI = 1;   // X.13Xi.LIZJ()（首选：实际在播的播放器）
+    private static final int KIND_LJII = 2;   // DPlayerFeedUtilsKt.LJII()（备选：mainFeed 代理）
+
     private static ClassLoader sHostCl;
     private static volatile Object sManager;
+    private static volatile int sManagerKind;
     private static volatile Method sGetPosition;
     private static volatile Method sGetDuration;
     private static volatile Method sSeek;
@@ -36,62 +42,17 @@ public final class SeekController {
         sHostCl = hostCl;
     }
 
-    /** 取主 Feed 的 IPlayerManager（缓存）；拿不到返回 null */
+    /** 取当前实际在播的 IPlayerManager（缓存）；拿不到返回 null */
     public static synchronized Object manager() {
         Object m = sManager;
         if (m != null) return m;
         ClassLoader cl = sHostCl;
         if (cl == null) return null;
-        Object pm = null;
         Throwable err = null;
-        try {
-            Class<?> k = Class.forName("com.ss.android.ugc.aweme.feed.utils.DPlayerFeedUtilsKt", false, cl);
-            Method f = k.getMethod("LJII");
-            f.setAccessible(true);
-            pm = f.invoke(null);
-        } catch (Throwable t) {
-            err = t;
-        }
-        if (pm == null) {
-            try {
-                Class<?> k = Class.forName("X.13Xi", false, cl);
-                Method f = k.getMethod("LIZJ");
-                f.setAccessible(true);
-                pm = f.invoke(null);
-            } catch (Throwable t) {
-                if (err == null) err = t;
-            }
-        }
-        if (pm != null) {
-            try {
-                Class<?> c = pm.getClass();
-                Method gp = c.getMethod("getCurrentPosition");
-                Method gd = c.getMethod("getDuration");
-                Method sk = c.getMethod("seek", float.class);
-                Method ip = c.getMethod("isPrepared");
-                setAccessible(gp);
-                setAccessible(gd);
-                setAccessible(sk);
-                setAccessible(ip);
-                sGetPosition = gp;
-                sGetDuration = gd;
-                sSeek = sk;
-                sIsPrepared = ip;
-                try {
-                    Method gw = c.getMethod("getVideoWidth");
-                    Method gh = c.getMethod("getVideoHeight");
-                    setAccessible(gw);
-                    setAccessible(gh);
-                    sGetVideoWidth = gw;
-                    sGetVideoHeight = gh;
-                } catch (Throwable ignored) {
-                }
-                sManager = pm;
-                HookLog.log("seek: player manager ready: " + c.getName());
-                return pm;
-            } catch (Throwable t) {
-                err = t;
-            }
+        for (int kind : new int[]{KIND_13XI, KIND_LJII}) {
+            Object cand = loadCandidate(cl, kind);
+            if (cand == null) continue;
+            if (bind(cand, kind)) return cand;
         }
         if (!sLoggedLookupFail) {
             sLoggedLookupFail = true;
@@ -100,10 +61,76 @@ public final class SeekController {
         return null;
     }
 
+    private static Object loadCandidate(ClassLoader cl, int kind) {
+        try {
+            if (kind == KIND_13XI) {
+                Class<?> k = Class.forName("X.13Xi", false, cl);
+                Method f = k.getMethod("LIZJ");
+                f.setAccessible(true);
+                return f.invoke(null);
+            }
+            Class<?> k = Class.forName("com.ss.android.ugc.aweme.feed.utils.DPlayerFeedUtilsKt", false, cl);
+            Method f = k.getMethod("LJII");
+            f.setAccessible(true);
+            return f.invoke(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static synchronized boolean bind(Object pm, int kind) {
+        if (pm == null) return false;
+        try {
+            Class<?> c = pm.getClass();
+            Method gp = c.getMethod("getCurrentPosition");
+            Method gd = c.getMethod("getDuration");
+            Method sk = c.getMethod("seek", float.class);
+            Method ip = c.getMethod("isPrepared");
+            setAccessible(gp);
+            setAccessible(gd);
+            setAccessible(sk);
+            setAccessible(ip);
+            Method gw = null;
+            Method gh = null;
+            try {
+                gw = c.getMethod("getVideoWidth");
+                gh = c.getMethod("getVideoHeight");
+                setAccessible(gw);
+                setAccessible(gh);
+            } catch (Throwable ignored) {
+            }
+            sGetPosition = gp;
+            sGetDuration = gd;
+            sSeek = sk;
+            sIsPrepared = ip;
+            sGetVideoWidth = gw;
+            sGetVideoHeight = gh;
+            sManager = pm;
+            sManagerKind = kind;
+            HookLog.log("seek: player manager ready: " + c.getName() + " (kind=" + kind + ")");
+            return true;
+        } catch (Throwable t) {
+            HookLog.log("seek: bind manager failed: " + t);
+            return false;
+        }
+    }
+
     private static void setAccessible(Method m) {
         try {
             m.setAccessible(true);
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static long durationOf(Object pm) {
+        if (pm == null) return -1L;
+        try {
+            Method gd = pm.getClass().getMethod("getDuration");
+            gd.setAccessible(true);
+            Object v = gd.invoke(pm);
+            return v instanceof Long ? ((Long) v).longValue() : -1L;
+        } catch (Throwable t) {
+            return -1L;
         }
     }
 
@@ -133,11 +160,29 @@ public final class SeekController {
         }
     }
 
-    /** 有效时长（毫秒）；未就绪/兜底值返回 -1 */
+    /**
+     * 有效时长（毫秒）；未就绪/兜底值返回 -1。
+     * 当前缓存的管理器取不到有效时长时（例如拿到了没在播的 mainFeed 代理），自动换另一个候选再试一次。
+     */
     public static long validDuration() {
         long d = duration();
-        if (d <= 0L || d >= INVALID_DURATION) return -1L;
-        return d;
+        if (d > 0L && d < INVALID_DURATION) return d;
+        if (switchCandidate()) {
+            d = duration();
+            if (d > 0L && d < INVALID_DURATION) return d;
+        }
+        return -1L;
+    }
+
+    private static synchronized boolean switchCandidate() {
+        Object cur = sManager;
+        if (cur == null) return false;
+        int next = sManagerKind == KIND_13XI ? KIND_LJII : KIND_13XI;
+        Object cand = loadCandidate(sHostCl, next);
+        if (cand == null || cand == cur) return false;
+        long d = durationOf(cand);
+        if (d <= 0L || d >= INVALID_DURATION) return false;
+        return bind(cand, next);
     }
 
     public static boolean isPrepared() {
@@ -192,5 +237,64 @@ public final class SeekController {
             HookLog.log("seek: seek(" + pct + ") failed: " + t);
             return false;
         }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // 诊断：列出候选 IPlayerManager 的类名/时长/进度（排查用，正常时不输出）
+    // ---------------------------------------------------------------------------------
+
+    public static void diag(android.app.Activity act, Object panel) {
+        StringBuilder sb = new StringBuilder("diag players:");
+        try {
+            ClassLoader cl = sHostCl;
+            if (cl == null) {
+                HookLog.log("diag players: no host classloader");
+                return;
+            }
+            if (panel != null) {
+                try {
+                    Method gm = panel.getClass().getMethod("getPlayerManager");
+                    gm.setAccessible(true);
+                    sb.append(" panelPm=").append(probePm(gm.invoke(panel)));
+                } catch (Throwable t) {
+                    sb.append(" panelPm=ERR:").append(t);
+                }
+            }
+            sb.append(" 13Xi=").append(probePm(loadCandidate(cl, KIND_13XI)));
+            sb.append(" LJII=").append(probePm(loadCandidate(cl, KIND_LJII)));
+            try {
+                Class<?> k = Class.forName("X.0rSB", false, cl);
+                Method f = k.getMethod("LIZ");
+                f.setAccessible(true);
+                sb.append(" 0rSB=").append(probePm(f.invoke(null)));
+            } catch (Throwable t) {
+                sb.append(" 0rSB=ERR:").append(t);
+            }
+        } catch (Throwable t) {
+            sb.append(" ERR:").append(t);
+        }
+        HookLog.log(sb.toString());
+    }
+
+    private static String probePm(Object pm) {
+        if (pm == null) return "null";
+        String cn = pm.getClass().getName();
+        String d;
+        String p;
+        try {
+            Method gd = pm.getClass().getMethod("getDuration");
+            gd.setAccessible(true);
+            d = String.valueOf(gd.invoke(pm));
+        } catch (Throwable t) {
+            d = "ERR:" + t.getClass().getSimpleName();
+        }
+        try {
+            Method gp = pm.getClass().getMethod("getCurrentPosition");
+            gp.setAccessible(true);
+            p = String.valueOf(gp.invoke(pm));
+        } catch (Throwable t) {
+            p = "ERR:" + t.getClass().getSimpleName();
+        }
+        return cn + "{dur=" + d + ",pos=" + p + "}";
     }
 }
