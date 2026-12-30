@@ -54,5 +54,6 @@ python tools/annos.py douyin-33.5.0.apk '^/aweme/v2/search/'
 2. `stubs/` 是仅编译用的 Xposed API 桩：`XposedBridge.hookAllMethods` 必须返回 `Set<XC_MethodHook.Unhook>`（写成 void 会在 LSPosed 2.1.1 上 `NoSuchMethodError`，全部 Hook 静默失效——这是踩过的坑）。
 3. 过滤白名单绝不能匹配到 `/aweme/v1/aweme/listcollection/` 等收藏/已赞列表接口。
 4. 改完模块必须重新 `install -r` + 强停抖音再开；否则跑的还是旧进程里的旧模块。
+4.1 **不要改包名 `io.github.likedfilter.douyin`、authority `io.github.likedfilter.douyin.config`，也不要更换签名密钥**。仓库自带 `keystore/debug.keystore`（alias `androiddebugkey`，密码 `android`，证书 SHA-256 `43805eab87e002fd16baa70eb1389459e80ed04fd40e29d8934e886faa4090b4`），`build.sh` 默认用它；换密钥/改包名会导致已安装用户 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，只能卸载重装、配置丢失。
 5. 每次改动后跑 `docs/DEV_AND_DEBUG.md` §7 的手动回归清单；有真机时可用 `tools/ui.py` 辅助点界面。
 6. 新发现（新接口、新模型、新坑）请同步写进 `docs/` / `research/`，保持本仓库可自解释。

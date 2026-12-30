@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 JDK="${JDK:-/d/AndroidDev/jdk}"
 BT="${BT:-/d/AndroidDev/sdk/build-tools/35.0.0}"
 AJ="${AJ:-/d/AndroidDev/sdk/platforms/android-35/android.jar}"
-KS="${KS:-$HOME/.android/debug.keystore}"
+KS="${KS:-keystore/debug.keystore}"  # 仓库自带签名密钥（勿换，否则已安装用户必须卸载重装才能升级）
 JAVAC="$JDK/bin/javac"
 JAVA="$JDK/bin/java"
 APK_NAME="DouyinLikedFilter-1.1.1.apk"

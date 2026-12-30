@@ -2,4 +2,5 @@ build/
 *.class
 *.idsig
 *.keystore
+!keystore/debug.keystore
 .DS_Store

@@ -10,9 +10,9 @@
 | jadx 1.5.1 | `/d/AndroidDev/dl/tools/jadx/bin/jadx` | 单类反编译（`--single-class`） |
 | adb | `/d/bx/platform-tools/adb` | 设备 192.168.2.107:5555 |
 | Python 3.13 | `python` | 分析脚本、打包 dex |
-| debug keystore | `~/.android/debug.keystore` | alias `androiddebugkey`，store/key 密码均为 `android` |
+| debug keystore | **仓库内 `keystore/debug.keystore`**（`build.sh` 默认 KS） | alias `androiddebugkey`，store/key 密码均为 `android`，证书 SHA-256 `43805eab...faa4090b4`。**勿换密钥/勿改包名**，否则老用户无法覆盖安装 |
 
-`build.sh` 里的路径都可用环境变量覆盖：`JDK` / `BT` / `AJ` / `KS`。
+`build.sh` 里的路径都可用环境变量覆盖：`JDK` / `BT` / `AJ` / `KS`；其中 `KS` 默认就是仓库里的 `keystore/debug.keystore`，**发版必须用它**（换了签名，已安装用户只能卸载重装）。
 
 ## 2. 设备环境
 
@@ -96,6 +96,7 @@ Provider 方法（`content://io.github.likedfilter.douyin.config`）：`get_conf
 8. 平板上抖音是横屏，`uiautomator dump` 的 bounds 就是物理像素（2944x1840）；`input text` 只支持 ASCII；提交搜索要点 `desc="搜索"` 的节点而不是 keyevent 66；从搜索页返回要按多次 `keyevent 4`（结果页→建议页→首页）。
 9. 重装 APK 后立刻启动抖音偶尔会用到旧 APK 路径，等 1-2 秒或再强停一次。
 10. `adb shell content call` 的输出里换行是 `\n` 字面量，解析时先替换。
+11. **签名密钥必须用仓库自带的 `keystore/debug.keystore`**（证书 SHA-256 `43805eab87e002fd16baa70eb1389459e80ed04fd40e29d8934e886faa4090b4`），包名必须是 `io.github.likedfilter.douyin`。其他 AI 接手时如果重新生成 debug keystore 或改了包名，打出来的 APK 签名/包名不一致，`install -r` 会报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，只能卸载重装（模块配置全丢）——这是踩过的坑。
 
 ## 7. 手动回归清单
 

@@ -71,6 +71,7 @@ src/io/github/likedfilter/douyin/
 
 - 版本号：`AndroidManifest.xml`（versionCode/versionName）、`build.sh`（`APK_NAME`、`--version-code`、`--version-name`）、`MainActivity` 顶部版本文案、`README.md`。
 - 包名 `io.github.likedfilter.douyin`、authority `io.github.likedfilter.douyin.config` 在 Manifest / `ConfigProvider` / `HookConfig` / `HookLog` 多处硬编码，改包名要全部同步。
+- **一般不要改包名，也不要换签名密钥**：签名用仓库自带 `keystore/debug.keystore`（`build.sh` 默认 `KS=keystore/debug.keystore`，alias `androiddebugkey`，密码 `android`）。改包名或换密钥会让已安装用户无法覆盖安装（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），只能卸载重装。
 
 ### 2.4 调试技巧
 

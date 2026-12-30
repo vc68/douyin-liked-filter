@@ -23,6 +23,7 @@
 ├─ src/                               模块源码（App + Hook）
 ├─ stubs/                             仅编译用的 Xposed API 桩（不打进 APK）
 ├─ build.sh                           无 Gradle 构建脚本（aapt2 + javac + d8 + zipalign + apksigner）
+├─ keystore/debug.keystore            ★ 签名密钥（仓库自带，别换！换了老用户无法覆盖安装）
 ├─ AGENTS.md                          ★ 给 AI / 接手开发者的入口（状态、命令、约束、资料索引）
 ├─ docs/
 │  ├─ DOUYIN_33.5.0_REVERSE_NOTES.md  抖音 33.5.0 逆向结论（接口、模型、cachalot 结构、日志证据）
@@ -133,10 +134,16 @@
 - 直播、图文作品没有可 seek 的时长，手势自动不生效（保持原生行为）。
 - 双击左右两侧的快进/快退会替代这次双击点赞；想给视频点赞请双击中间 1/3 或点右侧红心。
 
+## 签名与包名（重要，别改）
+
+- **包名**：`io.github.likedfilter.douyin`（`AndroidManifest.xml`、`ConfigProvider`、`HookConfig`、`HookLog` 里写死，必须一致）；
+- **签名密钥**：`keystore/debug.keystore`（仓库自带，alias `androiddebugkey`，store/key 密码均为 `android`），`build.sh` 默认用它签名，证书 SHA-256 = `43805eab87e002fd16baa70eb1389459e80ed04fd40e29d8934e886faa4090b4`；
+- 用其他密钥 / 改包名重新打包，**已安装用户无法覆盖安装**（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），只能卸载重装、配置全丢。所以任何 AI / 开发者接手时：**不要重新生成 keystore、不要改包名/authority**，直接用仓库里的密钥 `bash build.sh` 即可（可用环境变量 `KS=` 覆盖，但发版必须用仓库内密钥）。
+
 ## 重新构建
 
 ```bash
-bash build.sh   # 输出 dist/DouyinLikedFilter-1.1.1.apk
+bash build.sh   # 输出 dist/DouyinLikedFilter-1.1.1.apk（默认用仓库内 keystore/debug.keystore 签名）
 ```
 
 ## License
