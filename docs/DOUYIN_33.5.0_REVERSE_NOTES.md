@@ -155,3 +155,53 @@ X.0MrA / FeedModel
 - 搜索页的其它 tab（用户/直播/商品/音乐/团购/图文）如果也带已赞视频（当前只覆盖综合/视频/话题）
 - 搜索 `page/loadmore` 等接口若返回 `X.0MrA` 已被 `filterCachalot` + URL 规则覆盖，但未逐一实测
 - 抖音版本升级后：类名/字段/接口可能变化，优先看 `endpoints.tsv` 里各接口是否还在，再用 `tools/annos.py`、`tools/scan.py` 复核
+
+## 9. 播放控制与快进快退手势（v1.1.0 新增，静态分析结论）
+
+> 全部来自对 33.5.0 base.apk 的静态分析（jadx 单类反编译 + dexdump 字节码），**尚未真机回归**。
+
+### 9.1 拿到当前播放器：`IPlayerManager`
+
+- 接口：`com.ss.android.ugc.aweme.video.IPlayerManager`（`classes47.dex`），继承 `IPlayerInfoProvider`。
+  关键方法：
+  - `long getCurrentPosition()` —— 当前播放位置（**毫秒**）
+  - `long getDuration()` —— 视频总时长（**毫秒**）；底层 `BasePlayer.getDuration()` 在播放器为空时返回兜底值 `1073741823`（≈`0x3FFFFFFF`），要当作无效
+  - `void seek(float)` —— **参数是百分比 0..100**，不是毫秒！证据：`X.16bD.seekTo(float f)` 里 `int duration = (int) (f * 0.01d * getDuration())` 再 `seekTo(duration)`；
+    `FeedPlayContextObserver` 恢复播放进度时也是 `playProgress * 100.0f / duration` 再调 `IPlayerManager.seek(float)`
+  - `boolean isPrepared()` / `boolean isPlaying()`
+  - `int getVideoWidth()` / `int getVideoHeight()`（视频显示宽高，用于换算画面区域）
+- 取单例（静态方法，反射调用）：
+  - `com.ss.android.ugc.aweme.feed.utils.DPlayerFeedUtilsKt.LJII()` → `IPlayerManager`（`classes47.dex`，`C16hH` 包 `C16f7("mainFeed")`，主 Feed 播放管理器，模块首选）
+  - 回退：`X.13Xi.LIZJ()` → `PlayerManagerProvider.LIZ()` → 依 `PlayerControllerExperiment` 返回 `FeedPlayerWrapperV3` / `V2` / `C16hG` 单例
+- 调用链：`IPlayerManager.seek(f)` → `C16f7.seek(f)` → `ISimPlayer.seek(f)`（`SimPlayer.seek` → `IPlayer.seekTo(f)` → `SimplifyPlayerImpl.seekTo(f)` → `X.16bD.seekTo(f)`）。抖音自带进度条拖动走的就是它。
+- 注意：模块类由 LSPosed 模块 ClassLoader 加载，看不到宿主类，必须用 `lpparam.classLoader` 反射加载宿主类。
+
+### 9.2 双击入口：`BaseListFragmentPanel.handleDoubleClick(MotionEvent)`
+
+- 类：`com.ss.android.ugc.aweme.feed.panel.BaseListFragmentPanel`（`classes51.dex`，实现 `X.0Zzt` 接口）。
+- 两个重载：
+  - `handleDoubleClick(MotionEvent)`（1 参）：`if (!mFeedComponentsRoot.disableDoubleClickOnce(getCurrentAweme())) handleDoubleClickInner(event);`
+  - `handleDoubleClick(MotionEvent, MotionEvent, MotionEvent)`（3 参）：`if (!mFeedComponentsRoot.interceptDoubleClick(e2, e3)) handleDoubleClick(e1);` —— 内部会调 1 参重载，所以只 Hook 1 参即可全覆盖。
+- `handleDoubleClickInner` → `handleBigDiggViewClick(event, viewHolder, aweme)` → 触发点赞/大点赞动画并调用 `IFeedViewHolder.handleDoubleClick(aweme)`。**这就是双击点赞的统一入口**，所以在这里按坐标分流：左/右 1/3 改成 seek 并 `setResult(null)` 吞掉点赞，中间 1/3 放行原生点赞。
+- 调用方：`X.0rRw.LIZLLL(e1,e2,e3)`（触控层双击回调）、`Y.AObserverS116S0100000_37.onChanged$146`（LiveData<MotionEvent>）、`PadKeyboardControlComponent`（键盘 z 键，坐标取屏幕中心）等；没有子类重写该方法。
+- 坐标：事件一般是原始 `MotionEvent`（`getRawX/getRawY` 是屏幕坐标，需减去 DecorView 在屏幕上的位置换成窗口坐标）；键盘路径是 `MotionEvent.obtain(...)` 造的，`raw == x`。
+- 非视频作品（图文等）：`getCurrentAweme().getVideo() == null`，不接管，保持原生双击点赞。
+
+### 9.3 视频渲染 View 与可见区域
+
+- 播放器视频 View：`com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView`（继承 `TextureView`，`classes44.dex`）；部分场景用 `SurfaceView`。
+- 运行时从 DecorView 递归找可见（`isShown()`、与窗口相交）的 `TextureView`/`SurfaceView`，取可见面积最大者作为视频区域。
+- 横屏平板上竖屏视频居中时，View 可能占满全屏而画面只占中间：用 `IPlayerManager.getVideoWidth()/getVideoHeight()` 按 fit-center 换算画面实际显示区域（只在换算后宽度明显小于 View 宽度时采用；宽高若未做旋转校正则换算后不会变窄，自动退回 View 矩形，不会误判）。
+
+### 9.4 触摸分发入口
+
+- `Activity.dispatchTouchEvent(MotionEvent)` 是框架方法，抖音的 `MainActivity` / `ChallengeDetailActivity` 等虽重写了 `dispatchTouchEvent`，但（经 Lancet 代理后）最终都 `super.dispatchTouchEvent(...)`，所以 Hook `Activity.dispatchTouchEvent` 能拿到所有 Activity 窗口的触摸事件（弹窗/Dialog 自己的窗口不会经过它）。
+- 拖动手势在这里做：DOWN 只记录不消费（单击/长按/纵向滑动不受影响）；MOVE 时横向位移 > touchSlop 且 > 1.5×纵向位移才进入拖动，先 `MotionEvent.obtain(ev)` 改 `ACTION_CANCEL` 给 DecorView 补发取消（复位下层按下态/滚动），之后 MOVE/UP 由模块消费；纵向位移先超过 touchSlop 则立刻放弃跟踪交还原生；`ACTION_POINTER_DOWN`（双指）放弃接管。
+- 拖动映射：`target = basePos + (dx / 视频宽度) * 总时长`（拖过整个视频宽度 = 走完整段时长），拖动中约每 180ms 实时 `seek` 一次，松手最终定位；结尾留 150ms 余量避免直接触发播完。
+- 提示浮层：往当前 Activity 的 DecorView `addView` 一个不可点击的 `TextView`（半透明圆角黑底白字），`Handler.postDelayed` 自动移除。
+
+### 9.5 待真机确认
+
+- 双击事件里 `getRawX/getRawY` 与视频可见区域的对应关系（尤其横屏平板居中播放时）；
+- `IPlayerManager.seek(percent)` 在暂停态/缓冲态下的表现；
+- 拖动过程中实时 seek 的流畅度（必要时可调大 `LIVE_SEEK_INTERVAL_MS` 或改为松手才 seek）。

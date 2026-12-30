@@ -46,6 +46,9 @@ public class ConfigProvider extends ContentProvider {
             b.putBoolean("search", AppPrefs.getBool(ctx, AppPrefs.KEY_SEARCH, true));
             b.putBoolean("music", AppPrefs.getBool(ctx, AppPrefs.KEY_MUSIC, true));
             b.putBoolean("debug", AppPrefs.getBool(ctx, AppPrefs.KEY_DEBUG, false));
+            b.putBoolean("seek_master", AppPrefs.getBool(ctx, AppPrefs.KEY_SEEK_MASTER, true));
+            b.putBoolean("seek_double", AppPrefs.getBool(ctx, AppPrefs.KEY_SEEK_DOUBLE, true));
+            b.putBoolean("seek_drag", AppPrefs.getBool(ctx, AppPrefs.KEY_SEEK_DRAG, true));
             return b;
         }
         if ("log".equals(method)) {

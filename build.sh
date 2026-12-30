@@ -10,7 +10,7 @@ AJ="${AJ:-/d/AndroidDev/sdk/platforms/android-35/android.jar}"
 KS="${KS:-$HOME/.android/debug.keystore}"
 JAVAC="$JDK/bin/javac"
 JAVA="$JDK/bin/java"
-APK_NAME="DouyinLikedFilter-1.0.0.apk"
+APK_NAME="DouyinLikedFilter-1.1.0.apk"
 
 rm -rf build
 mkdir -p build/stub build/classes build/dex dist
@@ -32,7 +32,7 @@ echo "[4/6] aapt2 link"
 "$BT/aapt2.exe" link -o build/base.apk -I "$AJ" \
   --manifest AndroidManifest.xml -A assets \
   --min-sdk-version 28 --target-sdk-version 35 \
-  --version-code 1 --version-name 1.0.0
+  --version-code 2 --version-name 1.1.0
 
 echo "[5/6] package dex"
 python - <<'PY'

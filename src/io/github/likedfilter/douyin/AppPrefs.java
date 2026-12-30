@@ -10,6 +10,9 @@ public final class AppPrefs {
     public static final String KEY_SEARCH = "filter_search";
     public static final String KEY_MUSIC = "filter_music";
     public static final String KEY_DEBUG = "debug_log";
+    public static final String KEY_SEEK_MASTER = "seek_master";
+    public static final String KEY_SEEK_DOUBLE = "seek_double";
+    public static final String KEY_SEEK_DRAG = "seek_drag";
 
     private AppPrefs() {}
 

@@ -24,6 +24,9 @@ public final class HookConfig {
     private static volatile boolean sSearch = true;
     private static volatile boolean sMusic = true;
     private static volatile boolean sDebug = false;
+    private static volatile boolean sSeekMaster = true;
+    private static volatile boolean sSeekDouble = true;
+    private static volatile boolean sSeekDrag = true;
     private static volatile boolean sReadFailLogged = false;
 
     private HookConfig() {
@@ -57,15 +60,31 @@ public final class HookConfig {
     }
 
     public static boolean enabled(String scene) {
-        Context ctx = currentApp();
-        if (ctx == null) return true; // 应用上下文还没就绪：按默认全开
-        long now = SystemClock.elapsedRealtime();
-        if (now - sLastRead > TTL_MS) refresh(ctx, now);
+        ensureFresh();
         if (!sMaster) return false;
         if ("topic".equals(scene)) return sTopic;
         if ("search".equals(scene)) return sSearch;
         if ("music".equals(scene)) return sMusic;
         return false;
+    }
+
+    /** 双击左/右侧快退/快进 5 秒 */
+    public static boolean seekDoubleEnabled() {
+        ensureFresh();
+        return sSeekMaster && sSeekDouble;
+    }
+
+    /** 在视频上水平拖动快速定位 */
+    public static boolean seekDragEnabled() {
+        ensureFresh();
+        return sSeekMaster && sSeekDrag;
+    }
+
+    private static void ensureFresh() {
+        Context ctx = currentApp();
+        if (ctx == null) return; // 应用上下文还没就绪：按默认全开
+        long now = SystemClock.elapsedRealtime();
+        if (now - sLastRead > TTL_MS) refresh(ctx, now);
     }
 
     private static synchronized void refresh(Context ctx, long now) {
@@ -80,6 +99,9 @@ public final class HookConfig {
                 sSearch = b.getBoolean("search", true);
                 sMusic = b.getBoolean("music", true);
                 sDebug = b.getBoolean("debug", false);
+                sSeekMaster = b.getBoolean("seek_master", true);
+                sSeekDouble = b.getBoolean("seek_double", true);
+                sSeekDrag = b.getBoolean("seek_drag", true);
             }
         } catch (Throwable t) {
             if (!sReadFailLogged) {

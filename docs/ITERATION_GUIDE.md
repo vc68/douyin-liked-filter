@@ -4,22 +4,28 @@
 
 ```
 src/io/github/likedfilter/douyin/
-├─ MainActivity.java      模块 App 首页：总开关 / 话题 / 搜索 / 音乐 / 详细扫描日志 开关 + 状态文案 + 日志入口
+├─ MainActivity.java      模块 App 首页：过滤总开关 / 话题 / 搜索 / 音乐 / 快进快退（总开关 + 双击 + 拖动）/ 详细扫描日志 开关 + 状态文案 + 日志入口
 ├─ LogActivity.java       运行日志查看页（刷新/清空/长按复制，经 ContentProvider get_logs）
-├─ AppPrefs.java          SharedPreferences 封装（settings：master / filter_topic / filter_search / filter_music / debug_log）
+├─ AppPrefs.java          SharedPreferences 封装（settings：master / filter_topic / filter_search / filter_music / debug_log / seek_master / seek_double / seek_drag）
 ├─ ConfigProvider.java    content://io.github.likedfilter.douyin.config
-│                           get_config -> Bundle{master,topic,search,music,debug}
+│                           get_config -> Bundle{master,topic,search,music,debug,seek_master,seek_double,seek_drag}
 │                           log(extras msg) -> 追加到 filesDir/hook.log（512KB 轮转 hook.log.old）
 │                           get_logs / clear_logs
 └─ hook/
-   ├─ HookEntry.java      Xposed 入口（assets/xposed_init 指向）。装三个 Hook：
+   ├─ HookEntry.java      Xposed 入口（assets/xposed_init 指向）。装这些 Hook：
    │                       1) Application.onCreate → 拿 Context（给 HookConfig / HookLog）
    │                       2) SsResponse.success(Object, Response) → 按 URL 场景过滤响应体
    │                       3) ChunkDataStream.subscribe(ChunkDataObserver) → 代理观察者过滤 chunk
+   │                       4) SeekGestures.install(cl) → 快进快退手势（见下）
    ├─ Filter.java         核心：isAwemeClass / isLiked(getUserDigg==1) / urlOf / sceneOf(URL 白名单)
    │                       filterBody(通用对象图过滤) / filterCachalot(businessData+struct) /
    │                       describeChunkOnce(调试结构日志) / 反射缓存
    ├─ ChunkObserverHandler.java  动态代理 InvocationHandler：onNext 时 describeChunkOnce + filterCachalot + filterBody
+   ├─ SeekController.java 反射访问宿主 IPlayerManager：getCurrentPosition/getDuration（毫秒）、seek(百分比 0..100)、getVideoWidth/Height
+   ├─ SeekGestures.java   快进快退手势：Hook BaseListFragmentPanel.handleDoubleClick(MotionEvent)（左右 1/3 快退/快进 5 秒，吞掉点赞；中间放行）
+   │                       与 Activity.dispatchTouchEvent（横向拖动 > slop 后补发 CANCEL 再接管，按拖动比例实时 seek）
+   │                       视频可见区域查找（DecorView 里可见 TextureView/SurfaceView + 视频宽高比换算）
+   ├─ SeekOverlay.java    提示浮层（DecorView 顶层 TextView，自动消失）+ 时间/秒数格式化
    ├─ HookConfig.java     经 ContentProvider 读开关（800ms 缓存）；失败保留旧值/默认全开；Context 兜底 ActivityThread.currentApplication
    └─ HookLog.java        日志：Log.i(tag=DouyinLikedFilter) + 异步队列批量写 ContentProvider（250ms 攒批，队列上限 4000）
 ```
@@ -52,6 +58,14 @@ src/io/github/likedfilter/douyin/
    - 模型字段变化一般不用改（反射按「List 元素是 Aweme / 包装对象有 Aweme 字段」泛型处理）；cachalot 字段 `businessData` / `struct` / `children` / `dataId` / `data` 若改名，改 `Filter.filterCachalot` / `pruneChildren` / `awemeInside`；
    - URL 规则改 `Filter.sceneOf`。
 6. 构建、安装、强停、按回归清单验证（`docs/DEV_AND_DEBUG.md` 第 7 节）。
+
+### 2.2.1 调整快进快退手势
+
+- 步长（默认 5 秒）：`SeekGestures.STEP_MS`；
+- 左右触发区（默认各 1/3）：`SeekGestures.SIDE_ZONE`；
+- 拖动实时 seek 间隔（默认 180ms）/ 结尾余量：`SeekGestures.LIVE_SEEK_INTERVAL_MS`、`TAIL_GUARD_MS`；
+- 拖动灵敏度：`SeekGestures.onTouch` 里 `ratio = (x - sDragStartX) / sVideoRect.width()`，想让"拖半屏走完全程"就把除数乘 0.5；
+- 开关：`AppPrefs.KEY_SEEK_*` → `ConfigProvider.get_config` → `HookConfig.seekDoubleEnabled()/seekDragEnabled()` → `MainActivity` 对应 Switch。
 
 ### 2.3 改版本号 / 包名 / 文案
 

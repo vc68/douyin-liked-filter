@@ -1,6 +1,6 @@
 # 抖音已赞过滤（LSPosed 模块）
 
-> A LSPosed module for Douyin 33.5.0 that hides videos you have already liked in **topic pages**, **search results** and **music detail pages**, with per-scene toggles in the module app.
+> A LSPosed module for Douyin 33.5.0 that hides videos you have already liked in **topic pages**, **search results** and **music detail pages**, with per-scene toggles in the module app. Also adds fast-forward / rewind gestures: double-tap the left/right side of the video for -5s / +5s, or drag horizontally on the video to scrub quickly.
 
 适配设备上当前的抖音版本 **33.5.0（versionCode 330501）**，用于把以下场景中**你已经点赞过的视频**自动过滤掉：
 
@@ -10,10 +10,16 @@
 
 > 「我 → 喜欢（已点赞）」列表**不会**被过滤。
 
+此外还提供**快进 / 快退手势**（v1.1.0 新增）：
+
+1. **双击视频左侧**：快退 5 秒；
+2. **双击视频右侧**：快进 5 秒（双击中间 1/3 仍是原生点赞，不会误触）；
+3. **在视频上水平拖动**：按拖动距离快速定位进度（拖过整个视频宽度 = 走完整段时长），拖动时实时显示目标时间，松手定位。
+
 ## 仓库结构
 
 ```
-├─ dist/DouyinLikedFilter-1.0.0.apk   已签名安装包（可直接下载安装）
+├─ dist/DouyinLikedFilter-1.1.0.apk   已签名安装包（最新，可直接下载安装）
 ├─ src/                               模块源码（App + Hook）
 ├─ stubs/                             仅编译用的 Xposed API 桩（不打进 APK）
 ├─ build.sh                           无 Gradle 构建脚本（aapt2 + javac + d8 + zipalign + apksigner）
@@ -49,10 +55,14 @@
 | 搜索结果 | 搜索结果页视频过滤已赞 |
 | 音乐详情页 | 右下角音乐入口进入的页面过滤已赞 |
 | 详细扫描日志 | 排查问题时打开：每个命中的接口都记一条扫描记录（平时只在真正过滤掉视频时记录） |
+| 启用快进快退（总开关） | 关闭后下面两个手势都不生效 |
+| 双击两侧 ±5 秒 | 双击视频左侧快退 5 秒、右侧快进 5 秒；中间 1/3 仍是原生点赞 |
+| 拖动视频快进快退 | 在视频上左右拖动快速定位进度：拖过整个视频宽度 = 走完整段时长 |
 
 ## 日志与排障
 
 - 模块 App 首页 → **查看运行日志**（可刷新 / 清空 / 长按复制），显示抖音进程内模块的运行记录；
+- 快进快退手势也会写日志：`hooked BaseListFragmentPanel.handleDoubleClick`、`hooked Activity.dispatchTouchEvent`（安装结果），`double-tap seek: forward/rewind pos=... target=... dur=... x=... videoW=...`（双击生效），`drag seek start/end ...`（拖动生效）；
 - 也可以用 adb：`adb logcat -s DouyinLikedFilter`；
 - 日志里会记录：模块加载的进程、Hook 安装结果、每次过滤的 `scene / removed / body / url`、异常堆栈。
 
@@ -87,6 +97,18 @@
   视频 tab `/aweme/v2/search/item/` 直接返回 `X.0MrA`，由 `SsResponse.success` Hook 走同一套 `filterCachalot`。
 - **配置/日志通道**：模块 App 内 `ConfigProvider`（`content://io.github.likedfilter.douyin.config`），
   抖音进程通过 `ContentResolver.call` 读开关（800ms 缓存）、异步批量写日志，不依赖 XSharedPreferences。
+- **快进快退手势（v1.1.0）**：
+  - **双击**：Hook 抖音双击点赞的统一入口 `com.ss.android.ugc.aweme.feed.panel.BaseListFragmentPanel.handleDoubleClick(MotionEvent)`
+    （3 参重载内部也调它）。按双击坐标落在「视频可见区域」的左/右 1/3 分别快退/快进 5 秒，并 `setResult(null)` 吞掉这次原生点赞；
+    中间 1/3 不处理，保持原生双击点赞。图文等非视频作品不接管。
+  - **拖动**：Hook `android.app.Activity.dispatchTouchEvent`，在视频可见区域（窗口内可见的 `TextureView`/`SurfaceView`，
+    抖音是 `KeepSurfaceTextureView`；横屏平板上按视频宽高比换算成画面实际显示区域）按下后，
+    横向位移超过 touchSlop 且横向占优 → 给下层 View 补发 `ACTION_CANCEL` 复位，接管后续事件；
+    位移占视频宽度的比例映射到整段时长（拖动中约每 180ms 实时 seek 一次，松手最终定位）。
+    纵向滑动 / 单击 / 长按 / 双指一律不碰，交还原生。
+  - **seek 通道**：`DPlayerFeedUtilsKt.LJII()`（回退 `X.13Xi.LIZJ()`）拿到主 Feed 的 `IPlayerManager`，
+    `getCurrentPosition()/getDuration()` 为毫秒，`seek(float)` 的参数是**百分比 0..100**（与抖音自带进度条一致）。
+  - **提示浮层**：直接加到当前 Activity 的 DecorView 顶层（半透明圆角黑底白字，`clickable=false` 不拦触摸），自动消失。
 
 ## 实测补充（33.5.0 真机日志结论）
 
@@ -104,11 +126,16 @@
 - 过滤后不会改写 `has_more`、`cursor`、统计数据等字段。
 - 若 33.5.0 某些场景接口未返回 `user_digged`（静态分析无法验证），会出现“扫描到但 removed=0”，需要按日志反馈后补充判断方式。
 - 只适配抖音 `com.ss.android.ugc.aweme` 33.5.0；抖音升级后类/接口可能变化，需重新确认。
+- 快进快退手势基于对 33.5.0 的静态分析实现（`BaseListFragmentPanel.handleDoubleClick`、`IPlayerManager` 均为 33.5.0 的类/方法），
+  开发时设备不在线、尚未真机回归；若双击/拖动无反应，先看模块日志里是否有 `hooked ...` 与 `double-tap seek` / `drag seek` 记录（见 `docs/DEV_AND_DEBUG.md` §7）。
+- 拖动只接管**横向**拖动：视频页里若某个横向手势（如评论区里横向滑动）被识别为拖动，可能触发进度定位；纵向滑动切视频不受影响。
+- 直播、图文作品没有可 seek 的时长，手势自动不生效（保持原生行为）。
+- 双击左右两侧的快进/快退会替代这次双击点赞；想给视频点赞请双击中间 1/3 或点右侧红心。
 
 ## 重新构建
 
 ```bash
-bash build.sh   # 输出 dist/DouyinLikedFilter-1.0.0.apk
+bash build.sh   # 输出 dist/DouyinLikedFilter-1.1.0.apk
 ```
 
 ## License

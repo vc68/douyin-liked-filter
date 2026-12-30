@@ -108,3 +108,13 @@ Provider 方法（`content://io.github.likedfilter.douyin.config`）：`get_conf
 5. 模块里关掉某个场景开关（约 1 秒后）再进对应页面：不再过滤；重新打开恢复。
 6. 关闭总开关：三个场景都不过滤。
 7. 检查无崩溃（`adb shell logcat -d -b crash | tail`）、列表无错位/空白页异常（整页全已赞时变空页属预期，上滑加载下一页）。
+
+### 快进快退手势（v1.1.0，需真机回归）
+
+8. 首页信息流任意视频：**双击视频右侧 1/3** → 进度快进 5 秒，屏幕上方出现「快进 +5 秒 0:15 / 0:30」提示，**不点赞**；日志有 `double-tap seek: forward pos=... target=... dur=...`。
+9. **双击视频左侧 1/3** → 进度快退 5 秒（到 0 为止），提示「快退 -5 秒 ...」，不点赞；日志 `double-tap seek: rewind ...`。
+10. **双击视频中间 1/3** → 仍是原生点赞（红心动画），无 seek 日志。
+11. **在视频上水平拖动** → 出现提示浮层并跟随显示目标时间，拖动中画面/进度实时变化，松手定位到目标位置；日志 `drag seek start: ...` 与 `drag seek end: base=... target=... dur=...`。
+12. 回归原生手势：单击暂停/继续、上下滑切换视频、长按倍速/长按面板、双击右侧按钮（点赞/评论/收藏/分享）均正常；图文作品双击仍是点赞；进入评论区后滚动/输入不受影响。
+13. 模块 App 里分别关闭「双击两侧 ±5 秒」「拖动视频快进快退」「启用快进快退（总开关）」（约 1 秒生效）：对应手势恢复原生行为（双击=点赞）。
+14. 若手势无反应：看日志是否有 `hooked BaseListFragmentPanel.handleDoubleClick`、`hooked Activity.dispatchTouchEvent`；有 `seek: player manager unavailable` 说明 `DPlayerFeedUtilsKt.LJII()` / `X.13Xi.LIZJ()` 取播放器失败（类/方法改名）；日志有 `double-tap seek failed` 说明 seek 调用异常。

@@ -22,6 +22,9 @@ public class MainActivity extends Activity {
     private Switch mTopic;
     private Switch mSearch;
     private Switch mMusic;
+    private Switch mSeekMaster;
+    private Switch mSeekDouble;
+    private Switch mSeekDrag;
     private Switch mDebug;
     private TextView mState;
 
@@ -52,7 +55,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView ver = new TextView(this);
-        ver.setText("v1.0.0  ·  LSPosed 模块（作用域：抖音）");
+        ver.setText("v1.1.0  ·  LSPosed 模块（作用域：抖音）");
         ver.setTextSize(13);
         ver.setTextColor(Color.parseColor("#888888"));
         ver.setPadding(0, dp(4), 0, dp(12));
@@ -60,7 +63,7 @@ public class MainActivity extends Activity {
 
         // 说明卡片
         LinearLayout intro = card();
-        intro.addView(bodyText("功能：把「话题页 / 搜索结果 / 音乐详情页（右下角音乐入口）」里你已经点赞过的视频自动过滤掉。\n\n注意：「我 → 喜欢（已点赞）」列表不会被过滤。\n\n修改开关后约 1 秒内生效，无需重启抖音。"));
+        intro.addView(bodyText("功能一：把「话题页 / 搜索结果 / 音乐详情页（右下角音乐入口）」里你已经点赞过的视频自动过滤掉。\n\n功能二：快进快退手势 —— 双击视频左侧快退 5 秒、双击右侧快进 5 秒（中间仍是点赞）；在视频上左右拖动可快速定位进度。\n\n注意：「我 → 喜欢（已点赞）」列表不会被过滤。\n\n修改开关后约 1 秒内生效，无需重启抖音。"));
         root.addView(intro, cardLp(dp(12)));
 
         // 总开关
@@ -86,6 +89,21 @@ public class MainActivity extends Activity {
         mSearch = makeSwitch(card2, "搜索结果", "搜索结果页里的视频，过滤已点赞视频");
         mMusic = makeSwitch(card2, "音乐详情页", "点击视频右下角音乐进入的页面，过滤已点赞视频");
         root.addView(card2, cardLp(dp(12)));
+
+        // 快进快退手势
+        LinearLayout cardSeek = card();
+        TextView hSeek = new TextView(this);
+        hSeek.setText("快进快退手势");
+        hSeek.setTextSize(15);
+        hSeek.setTypeface(Typeface.DEFAULT_BOLD);
+        hSeek.setTextColor(Color.parseColor("#333333"));
+        hSeek.setPadding(dp(4), 0, dp(4), dp(4));
+        cardSeek.addView(hSeek);
+
+        mSeekMaster = makeSwitch(cardSeek, "启用快进快退（总开关）", "关闭后下面两个手势都不生效");
+        mSeekDouble = makeSwitch(cardSeek, "双击两侧 ±5 秒", "双击视频左侧快退 5 秒、右侧快进 5 秒；中间 1/3 仍是原生点赞");
+        mSeekDrag = makeSwitch(cardSeek, "拖动视频快进快退", "在视频上左右拖动快速定位进度：拖过整个视频宽度 = 走完整段时长");
+        root.addView(cardSeek, cardLp(dp(12)));
 
         // 调试
         LinearLayout card3 = card();
@@ -115,6 +133,9 @@ public class MainActivity extends Activity {
         mTopic.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_TOPIC, true));
         mSearch.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_SEARCH, true));
         mMusic.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_MUSIC, true));
+        mSeekMaster.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_SEEK_MASTER, true));
+        mSeekDouble.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_SEEK_DOUBLE, true));
+        mSeekDrag.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_SEEK_DRAG, true));
         mDebug.setChecked(AppPrefs.getBool(this, AppPrefs.KEY_DEBUG, false));
 
         mMaster.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -145,6 +166,25 @@ public class MainActivity extends Activity {
                 refreshState();
             }
         });
+        mSeekMaster.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                AppPrefs.setBool(MainActivity.this, AppPrefs.KEY_SEEK_MASTER, isChecked);
+                refreshSeekState();
+            }
+        });
+        mSeekDouble.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                AppPrefs.setBool(MainActivity.this, AppPrefs.KEY_SEEK_DOUBLE, isChecked);
+            }
+        });
+        mSeekDrag.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                AppPrefs.setBool(MainActivity.this, AppPrefs.KEY_SEEK_DRAG, isChecked);
+            }
+        });
         mDebug.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -153,7 +193,16 @@ public class MainActivity extends Activity {
         });
 
         refreshState();
+        refreshSeekState();
         setContentView(sv);
+    }
+
+    private void refreshSeekState() {
+        boolean on = mSeekMaster.isChecked();
+        mSeekDouble.setEnabled(on);
+        mSeekDrag.setEnabled(on);
+        mSeekDouble.setAlpha(on ? 1f : 0.4f);
+        mSeekDrag.setAlpha(on ? 1f : 0.4f);
     }
 
     private void refreshState() {

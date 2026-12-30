@@ -109,5 +109,12 @@ public class HookEntry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             HookLog.log("hook ChunkDataStream.subscribe failed (optional): " + t);
         }
+
+        // 4. 快进 / 快退手势（双击左/右侧 ±5 秒、视频上水平拖动快速定位）
+        try {
+            SeekGestures.install(cl);
+        } catch (Throwable t) {
+            HookLog.log("install SeekGestures failed: " + Log.getStackTraceString(t));
+        }
     }
 }
